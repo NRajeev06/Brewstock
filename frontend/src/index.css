@@ -1,0 +1,278 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
+
+:root, :root[data-theme="dark"] {
+  --bg-app: #090B0E;
+  --bg-card: #15181F;
+  --bg-input: #0E1015;
+  --border-color: #222630;
+  --text-primary: #F3F4F6;
+  --text-secondary: #8B8F99;
+  --accent-color: #F97316;
+  --accent-hover: #EA580C;
+  --bg-hover: #1E222B;
+  --border-dark: #353B4A;
+  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.6);
+  --accent-focus-shadow: rgba(249, 115, 22, 0.15);
+  --accent-glow-shadow: rgba(249, 115, 22, 0.35);
+}
+
+:root[data-theme="light"] {
+  --bg-app: #F1F5F9;
+  --bg-card: #FFFFFF;
+  --bg-input: #F8FAFC;
+  --border-color: #E2E8F0;
+  --text-primary: #0F172A;
+  --text-secondary: #64748B;
+  --accent-color: #F97316;
+  --accent-hover: #EA580C;
+  --bg-hover: #E2E8F0;
+  --border-dark: #CBD5E1;
+  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.08);
+  --accent-focus-shadow: rgba(249, 115, 22, 0.15);
+  --accent-glow-shadow: rgba(249, 115, 22, 0.2);
+}
+
+:root[data-theme="emerald"] {
+  --bg-app: #011E17;
+  --bg-card: #064E3B;
+  --bg-input: #022C22;
+  --border-color: #047857;
+  --text-primary: #F0FDF4;
+  --text-secondary: #A7F3D0;
+  --accent-color: #34D399;
+  --accent-hover: #059669;
+  --bg-hover: #0F766E;
+  --border-dark: #10B981;
+  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.5);
+  --accent-focus-shadow: rgba(52, 211, 153, 0.15);
+  --accent-glow-shadow: rgba(52, 211, 153, 0.3);
+}
+
+:root[data-theme="midnight"] {
+  --bg-app: #010410;
+  --bg-card: #0F172A;
+  --bg-input: #020617;
+  --border-color: #1E293B;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --accent-color: #3B82F6;
+  --accent-hover: #1D4ED8;
+  --bg-hover: #1E293B;
+  --border-dark: #2563EB;
+  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.6);
+  --accent-focus-shadow: rgba(59, 130, 246, 0.15);
+  --accent-glow-shadow: rgba(59, 130, 246, 0.3);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  height: 100vh;
+  overflow: hidden;
+}
+
+#root { height: 100vh; display: flex; flex-direction: column; }
+
+button { font-family: inherit; cursor: pointer; }
+input, select, textarea { font-family: inherit; }
+
+/* ── Floating Cylinder Frame for Pages ── */
+.cylinder-page-frame {
+  margin: 16px 20px 20px 20px;
+  height: calc(100% - 36px);
+  background: var(--bg-card);
+  border-radius: 28px;
+  border: 1px solid var(--border-color);
+  box-shadow: 
+    0 24px 60px rgba(0, 0, 0, 0.5),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.12),
+    inset 0 -4px 16px rgba(0, 0, 0, 0.4);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Metallic Cylindrical Specular Glow Highlight */
+.cylinder-page-frame::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--accent-color), rgba(255, 255, 255, 0.5), var(--accent-color), transparent);
+  opacity: 0.85;
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* 3D Dynamic Cylinder Page Opening Animation */
+@keyframes cylinderPageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(22px) scale(0.975) rotateX(3deg);
+    filter: blur(4px);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.002) rotateX(0deg);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotateX(0deg);
+    filter: blur(0px);
+  }
+}
+
+.page-container {
+  animation: cylinderPageEnter 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Enhanced Mouse Click & Spring Interactions ── */
+button, .nav-item-btn, .clickable, .quick-action-item, .alert-chip {
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, background 0.25s ease, color 0.25s ease !important;
+}
+
+/* Hover lift effect */
+.nav-item-btn:hover:not(.nav-item-active) {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+  transform: translateY(-3px) scale(1.03) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* Enhanced Elastic Mouse Click Compression Effect */
+button:active, .nav-item-btn:active, .clickable:active, .alert-chip:active {
+  transform: scale(0.90) translateY(2px) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4) !important;
+  transition: transform 0.08s ease-out !important;
+}
+
+.nav-item-active {
+  box-shadow: 0 6px 20px var(--accent-glow-shadow) !important;
+  transform: scale(1.03);
+}
+
+.brand-logo-container:hover .brand-logo-icon {
+  transform: rotate(15deg) scale(1.15);
+}
+
+.alert-chip:hover {
+  transform: translateY(-3px) scale(1.06);
+}
+
+.logout-nav-btn:hover {
+  background: rgba(239, 68, 68, 0.15) !important;
+  color: #EF4444 !important;
+  border-color: rgba(239, 68, 68, 0.3) !important;
+  transform: translateY(-2px) scale(1.05);
+}
+
+/* Scrollbar customization */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-dark); }
+
+.middle-nav-bar::-webkit-scrollbar { display: none; }
+.middle-nav-bar { -ms-overflow-style: none; scrollbar-width: none; }
+
+.pulse-dot {
+  animation: pulse 1.5s infinite ease-in-out;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
+
+.quick-action-item {
+  border-radius: 8px;
+}
+.quick-action-item:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+  transform: translateX(4px);
+}
+
+.import-csv-btn:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--accent-color) !important;
+}
+
+.login-input {
+  transition: all 0.25s ease;
+}
+.login-input:focus {
+  border-color: var(--accent-color) !important;
+  box-shadow: 0 0 0 3px var(--accent-focus-shadow);
+}
+
+.login-submit-btn:hover {
+  background: var(--accent-hover) !important;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px var(--accent-glow-shadow) !important;
+}
+.login-submit-btn:active {
+  transform: translateY(1px);
+}
+
+.logout-sidebar-btn:hover {
+  background: rgba(239, 68, 68, 0.12) !important;
+  color: #EF4444 !important;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.1; }
+}
+
+/* ── Printable POS Settlement Receipt (Z-Report) ── */
+.print-receipt-element {
+  display: none;
+}
+
+@media print {
+  body > * {
+    display: none !important;
+  }
+  
+  .print-receipt-element, #printable-settlement-receipt {
+    display: block !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 24px !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'Courier New', Courier, monospace !important;
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+    box-sizing: border-box !important;
+    z-index: 9999999 !important;
+  }
+
+  #printable-settlement-receipt * {
+    visibility: visible !important;
+    color: #000000 !important;
+    background: transparent !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

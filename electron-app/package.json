@@ -1,0 +1,40 @@
+{
+  "name": "brewstock",
+  "version": "1.0.0",
+  "description": "BrewStock Café POS System",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder build --win",
+    "build:mac": "electron-builder build --mac"
+  },
+  "build": {
+    "appId": "com.brewstock.pos",
+    "productName": "BrewStock",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "assets/icon.icns"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "assets/**",
+      "../frontend/dist/**"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.0.0"
+  },
+  "dependencies": {
+    "escpos": "^3.0.0-alpha",
+    "escpos-usb": "^3.0.0-alpha"
+  }
+}

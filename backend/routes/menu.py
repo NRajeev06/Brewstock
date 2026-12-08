@@ -1,0 +1,131 @@
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from sqlalchemy.orm import Session, joinedload
+from database import get_db
+from security import require_owner
+import os, models, schemas, qrcode, io
+
+router = APIRouter(prefix="/menu", tags=["Menu"])
+
+
+# ── Menu Categories ───────────────────────────────────────────
+@router.get("/categories", response_model=list[schemas.MenuCategoryOut])
+def get_categories(cafe_id: int, db: Session = Depends(get_db)):
+    return db.query(models.MenuCategory).filter(
+        models.MenuCategory.cafe_id == cafe_id
+    ).order_by(models.MenuCategory.sort_order).all()
+
+
+@router.post("/categories", response_model=schemas.MenuCategoryOut, status_code=201)
+def create_category(payload: schemas.MenuCategoryCreate, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
+    cat = models.MenuCategory(**payload.model_dump())
+    db.add(cat)
+    db.commit()
+    db.refresh(cat)
+    return cat
+
+
+@router.delete("/categories/{cat_id}", status_code=204)
+def delete_category(cat_id: int, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
+    cat = db.query(models.MenuCategory).filter(models.MenuCategory.id == cat_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found")
+    db.delete(cat)
+    db.commit()
+
+
+# ── Menu Items ────────────────────────────────────────────────
+@router.get("/items", response_model=list[schemas.MenuItemOut])
+def get_menu_items(cafe_id: int, db: Session = Depends(get_db)):
+    return db.query(models.MenuItem).options(
+        joinedload(models.MenuItem.ingredients)
+    ).filter(
+        models.MenuItem.cafe_id == cafe_id
+    ).order_by(models.MenuItem.category_id).all()
+
+
+@router.get("/items/{item_id}", response_model=schemas.MenuItemOut)
+def get_menu_item(item_id: int, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
+    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+    return item
+
+
+@router.post("/items", response_model=schemas.MenuItemOut, status_code=201)
+def create_menu_item(payload: schemas.MenuItemCreate, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
+    ingredients = payload.ingredients
+    item_data = payload.model_dump(exclude={"ingredients"})
+    item = models.MenuItem(**item_data)
+    db.add(item)
+    db.flush()
+
+    for ing in ingredients:
+        db.add(models.MenuItemIngredient(
+            menu_item_id=item.id,
+            inventory_item_id=ing.inventory_item_id,
+            quantity_used=ing.quantity_used
+        ))
+
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.patch("/items/{item_id}", response_model=schemas.MenuItemOut)
+def update_menu_item(item_id: int, payload: schemas.MenuItemUpdate, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
+    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+
+    for field, value in payload.model_dump(exclude={"ingredients"}, exclude_unset=True).items():
+        setattr(item, field, value)
+
+    # Replace ingredients
+    db.query(models.MenuItemIngredient).filter(
+        models.MenuItemIngredient.menu_item_id == item_id
+    ).delete()
+
+    for ing in payload.ingredients:
+        db.add(models.MenuItemIngredient(
+            menu_item_id=item_id,
+            inventory_item_id=ing.inventory_item_id,
+            quantity_used=ing.quantity_used
+        ))
+
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.delete("/items/{item_id}", status_code=204)
+def delete_menu_item(item_id: int, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
+    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+    db.delete(item)
+    db.commit()
+
+
+# ── QR Code ───────────────────────────────────────────────────
+def _build_menu_url(cafe_id: int) -> str:
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").strip().rstrip("/")
+    return f"{frontend_url}/menu/{cafe_id}"
+
+
+@router.get("/qr/{cafe_id}/url")
+def get_qr_url(cafe_id: int):
+    return {"url": _build_menu_url(cafe_id)}
+
+
+@router.get("/qr/{cafe_id}")
+def get_qr_code(cafe_id: int):
+    menu_url = _build_menu_url(cafe_id)
+    qr = qrcode.QRCode(version=1, box_size=10, border=4)
+    qr.add_data(menu_url)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return Response(content=buf.getvalue(), media_type="image/png")

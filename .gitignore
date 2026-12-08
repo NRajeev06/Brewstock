@@ -1,0 +1,19 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Secrets and local data
+.env
+.env.*
+!.env.example
+*.db
+
+# Node
+node_modules/
+frontend/dist/
+electron-app/dist/
+
+# OS
+.DS_Store
+Thumbs.db
