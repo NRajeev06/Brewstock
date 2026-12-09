@@ -72,11 +72,13 @@ app = FastAPI(
     version="2.0.0"
 )
 
-_raw_cors = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173,http://localhost:5174")
+_cors_env = os.getenv("CORS_ORIGINS")
+_raw_cors = "http://localhost:5173" if _cors_env is None else _cors_env
 _cors_origins = [
-    origin.strip().rstrip("/")
+    clean
     for origin in _raw_cors.split(",")
-    if origin.strip() and origin.strip() != "*"
+    for clean in [origin.strip().rstrip("/")]
+    if clean and clean != "*"
 ]
 
 app.add_middleware(
