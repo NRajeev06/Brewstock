@@ -31,7 +31,7 @@ export default function Reports({ settings }) {
   const tooltipStyle = { background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: 8, color: "var(--text-primary)", fontSize: 12 };
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 20 }}>
         <button onClick={exportCSV} style={{
           background: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border-color)",
@@ -40,7 +40,7 @@ export default function Reports({ settings }) {
       </div>
 
       {stats && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16, marginBottom: 28 }}>
+        <div className="grid-3" style={{ marginBottom: 28 }}>
           {[
             { label: "Total Inventory Value", value: `${settings?.currency_symbol || "₹"}${stats.total_inventory_value.toFixed(0)}`, color: "#10B981" },
             { label: "Items Below Min Stock",  value: stats.low_stock_count,  color: "#EF4444" },
@@ -54,7 +54,7 @@ export default function Reports({ settings }) {
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+      <div className="grid-2">
         <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 24, display: "flex", flexDirection: "column" }}>
           <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 20, color: "var(--text-primary)" }}>Top Items by Stock Value</div>
           {topData.length === 0 ? (

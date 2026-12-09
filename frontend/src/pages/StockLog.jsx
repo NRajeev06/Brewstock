@@ -55,9 +55,9 @@ export default function StockLog() {
   };
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center" }}>
-        <div style={{ display: "flex", gap: 8 }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {["all", "received", "used", "waste", "adjustment"].map(t => (
             <button key={t} onClick={() => setFilterType(t)} style={{
               padding: "8px 14px", borderRadius: 10,
@@ -80,6 +80,7 @@ export default function StockLog() {
         {filtered.length === 0 ? (
           <div style={{ padding: 60, textAlign: "center", color: "#5A5E68" }}>No stock activity yet.</div>
         ) : (
+          <div className="responsive-table-wrap">
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead>
               <tr style={{ background: "var(--bg-input)" }}>
@@ -110,6 +111,7 @@ export default function StockLog() {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 

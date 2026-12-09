@@ -14,7 +14,7 @@ import POS from "./pages/POS";
 import Revenue from "./pages/Revenue";
 import Customers from "./pages/Customers";
 import CustomerMenu from "./pages/CustomerMenu";
-import { getDashboard, getOrders, loginAdmin, verifyToken, getSettings, updateSettings, changePassword, testSwipeConnection } from "./api";
+import { getDashboard, getOrders, getAuthStatus, registerUser, loginAdmin, verifyToken, getSettings, updateSettings, changePassword, testSwipeConnection } from "./api";
 
 const PAGE_TITLES = {
   dashboard: "Dashboard",
@@ -157,8 +157,8 @@ function Settings({ settings, onSettingsChange }) {
   ];
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", background: "var(--bg-app)", display: "flex", flexDirection: "column", gap: 32 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 32, alignItems: "start" }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%", background: "var(--bg-app)", display: "flex", flexDirection: "column", gap: 32 }}>
+      <div className="settings-grid">
         
         <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
           {/* Café Details Form */}
@@ -601,24 +601,68 @@ function Settings({ settings, onSettingsChange }) {
   );
 }
 
-function Login({ onLoginSuccess }) {
+function AuthScreen({ onLoginSuccess }) {
+  const [mode, setMode] = useState("login"); // "login" | "register"
+  const [hasUsers, setHasUsers] = useState(true);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [cafeName, setCafeName] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    getAuthStatus()
+      .then((res) => {
+        if (res && res.has_users === false) {
+          setHasUsers(false);
+          setMode("register");
+        } else {
+          setHasUsers(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!password.trim()) {
-      return toast.error("Please enter password");
+    if (mode === "register") {
+      if (!name.trim()) return toast.error("Please enter your name");
+      if (!email.trim() || email.trim().length < 3) return toast.error("Please enter a valid email or username");
+      if (!password || password.length < 4) return toast.error("Password must be at least 4 characters");
+      if (password !== confirmPassword) return toast.error("Passwords do not match");
+    } else {
+      if (!password.trim()) return toast.error("Please enter your password");
+      if (hasUsers && !email.trim()) return toast.error("Please enter your email or username");
     }
+
     setLoading(true);
     try {
-      const res = await loginAdmin(password);
+      const res = mode === "register"
+        ? await registerUser({
+            name: name.trim(),
+            email: email.trim(),
+            password,
+            cafe_name: cafeName.trim() || null,
+          })
+        : await loginAdmin({
+            email: email.trim() || undefined,
+            password,
+          });
+
       localStorage.setItem("admin-token", res.token);
-      onLoginSuccess(res.token);
-      toast.success("Welcome back, Admin!");
+      if (res.user) {
+        localStorage.setItem("admin-user", JSON.stringify(res.user));
+      }
+      onLoginSuccess(res.token, res.user || null);
+      toast.success(
+        mode === "register"
+          ? `Account created! Welcome, ${res.user?.name || name}!`
+          : `Welcome back, ${res.user?.name || "Admin"}!`
+      );
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Invalid Admin Password");
+      toast.error(err.response?.data?.detail || (mode === "register" ? "Registration failed" : "Invalid credentials"));
     } finally {
       setLoading(false);
     }
@@ -629,96 +673,214 @@ function Login({ onLoginSuccess }) {
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      height: "100vh",
+      minHeight: "100dvh",
       width: "100vw",
+      padding: "16px",
+      overflowY: "auto",
       background: "radial-gradient(circle at top right, #1E1B18, var(--bg-app))",
       fontFamily: "'DM Sans', sans-serif"
     }}>
-      <div style={{
+      <div className="auth-card" style={{
         background: "rgba(26, 29, 35, 0.65)",
         backdropFilter: "blur(12px)",
         border: "1px solid rgba(42, 45, 53, 0.8)",
         borderRadius: 24,
-        padding: "40px 48px",
-        width: 420,
         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.4), 0 0 50px rgba(249, 115, 22, 0.05)",
         textAlign: "center"
       }}>
         <div style={{
-          width: 60,
-          height: 60,
+          width: 56,
+          height: 56,
           background: "var(--accent-color)",
-          borderRadius: 18,
+          borderRadius: 16,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: 32,
-          margin: "0 auto 24px",
+          fontSize: 28,
+          margin: "0 auto 18px",
           boxShadow: "0 8px 24px rgba(249, 115, 22, 0.3)"
         }}>☕</div>
-        <h2 style={{ fontSize: 24, fontWeight: 800, color: "#F9FAFB", marginBottom: 6, letterSpacing: "-0.5px" }}>BrewStock Admin</h2>
-        <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 32 }}>Enter your password to unlock the portal</p>
-        
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        <h2 style={{ fontSize: 24, fontWeight: 800, color: "#F9FAFB", marginBottom: 6, letterSpacing: "-0.5px" }}>
+          BrewStock Portal
+        </h2>
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 22 }}>
+          {mode === "register"
+            ? (hasUsers ? "Create a new account to access the portal" : "Create your owner account to get started")
+            : "Sign in with your email/username and password"}
+        </p>
+
+        {/* Login / Register Switcher */}
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 6,
+          background: "var(--bg-input)",
+          padding: 4,
+          borderRadius: 12,
+          border: "1px solid var(--border-color)",
+          marginBottom: 20
+        }}>
+          {[
+            { id: "login", label: "Sign In" },
+            { id: "register", label: "Register" },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setMode(tab.id)}
+              style={{
+                padding: "9px 12px",
+                borderRadius: 9,
+                border: "none",
+                fontWeight: 700,
+                fontSize: 13,
+                background: mode === tab.id ? "var(--accent-color)" : "transparent",
+                color: mode === tab.id ? "#FFFFFF" : "var(--text-secondary)",
+                cursor: "pointer"
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {mode === "register" && (
+            <div style={{ textAlign: "left" }}>
+              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
+                Full Name
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Alex Johnson"
+                value={name}
+                onChange={e => setName(e.target.value)}
+                disabled={loading}
+                className="login-input"
+                style={{
+                  width: "100%", padding: "11px 14px", borderRadius: 12,
+                  border: "1px solid var(--border-color)", background: "var(--bg-input)",
+                  color: "var(--text-primary)", fontSize: 14, outline: "none"
+                }}
+              />
+            </div>
+          )}
+
+          <div style={{ textAlign: "left" }}>
+            <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
+              {mode === "login" && !hasUsers ? "Email or Username (optional for admin)" : "Email or Username"}
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. owner@cafe.com"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              disabled={loading}
+              autoComplete="username"
+              className="login-input"
+              style={{
+                width: "100%", padding: "11px 14px", borderRadius: 12,
+                border: "1px solid var(--border-color)", background: "var(--bg-input)",
+                color: "var(--text-primary)", fontSize: 14, outline: "none"
+              }}
+            />
+          </div>
+
+          {mode === "register" && !hasUsers && (
+            <div style={{ textAlign: "left" }}>
+              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
+                Café Name (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. BrewStock Cafe"
+                value={cafeName}
+                onChange={e => setCafeName(e.target.value)}
+                disabled={loading}
+                className="login-input"
+                style={{
+                  width: "100%", padding: "11px 14px", borderRadius: 12,
+                  border: "1px solid var(--border-color)", background: "var(--bg-input)",
+                  color: "var(--text-primary)", fontSize: 14, outline: "none"
+                }}
+              />
+            </div>
+          )}
+
           <div style={{ position: "relative", textAlign: "left" }}>
-            <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "#5A5E68", marginBottom: 8, letterSpacing: "0.5px" }}>Admin Password</label>
+            <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
+              Password
+            </label>
             <input
               type={showPassword ? "text" : "password"}
               placeholder="••••••••"
               value={password}
               onChange={e => setPassword(e.target.value)}
               disabled={loading}
-              style={{
-                width: "100%",
-                padding: "12px 42px 12px 16px",
-                borderRadius: 12,
-                border: "1px solid var(--border-color)",
-                background: "var(--bg-input)",
-                color: "var(--text-primary)",
-                fontSize: 14,
-                outline: "none",
-                transition: "all 0.2s"
-              }}
+              autoComplete={mode === "register" ? "new-password" : "current-password"}
               className="login-input"
+              style={{
+                width: "100%", padding: "11px 42px 11px 14px", borderRadius: 12,
+                border: "1px solid var(--border-color)", background: "var(--bg-input)",
+                color: "var(--text-primary)", fontSize: 14, outline: "none"
+              }}
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
               style={{
-                position: "absolute",
-                right: 14,
-                bottom: 12,
-                background: "none",
-                border: "none",
-                color: "#5A5E68",
-                cursor: "pointer",
-                fontSize: 16,
-                padding: 0
+                position: "absolute", right: 14, bottom: 11,
+                background: "none", border: "none", color: "#5A5E68",
+                cursor: "pointer", fontSize: 16, padding: 0
               }}
             >
               {showPassword ? "👁️" : "🙈"}
             </button>
           </div>
 
+          {mode === "register" && (
+            <div style={{ textAlign: "left" }}>
+              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
+                Confirm Password
+              </label>
+              <input
+                type={showPassword ? "text" : "password"}
+                placeholder="••••••••"
+                value={confirmPassword}
+                onChange={e => setConfirmPassword(e.target.value)}
+                disabled={loading}
+                autoComplete="new-password"
+                className="login-input"
+                style={{
+                  width: "100%", padding: "11px 14px", borderRadius: 12,
+                  border: "1px solid var(--border-color)", background: "var(--bg-input)",
+                  color: "var(--text-primary)", fontSize: 14, outline: "none"
+                }}
+              />
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
+            className="login-submit-btn"
             style={{
               background: "var(--accent-color)",
               color: "#FFFFFF",
               border: "none",
-              padding: "14px 20px",
+              padding: "13px 20px",
               borderRadius: 12,
               fontWeight: 700,
               fontSize: 14,
               cursor: "pointer",
               transition: "all 0.2s",
               boxShadow: "0 4px 12px rgba(249, 115, 22, 0.2)",
-              marginTop: 8
+              marginTop: 6
             }}
-            className="login-submit-btn"
           >
-            {loading ? "Verifying..." : "Unlock Portal"}
+            {loading
+              ? (mode === "register" ? "Creating Account..." : "Signing In...")
+              : (mode === "register" ? "Create Account" : "Sign In")}
           </button>
         </form>
       </div>
@@ -731,6 +893,14 @@ export default function App() {
   const [lowCount, setLowCount] = useState(0);
   const [pendingOrders, setPendingOrders] = useState(0);
   const [token, setToken] = useState(localStorage.getItem("admin-token") || "");
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("admin-user") || "null");
+    } catch {
+      return null;
+    }
+  });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settings, setSettings] = useState({ name: "BrewStock", currency_symbol: "₹", theme: "dark" });
 
   const isCustomerMenu = window.location.pathname.startsWith("/menu/");
@@ -741,7 +911,9 @@ export default function App() {
 
   const handleLogout = () => {
     localStorage.removeItem("admin-token");
+    localStorage.removeItem("admin-user");
     setToken("");
+    setUser(null);
     toast.success("Logged out successfully");
   };
 
@@ -755,7 +927,9 @@ export default function App() {
   useEffect(() => {
     const onUnauthorized = () => {
       localStorage.removeItem("admin-token");
+      localStorage.removeItem("admin-user");
       setToken("");
+      setUser(null);
     };
     window.addEventListener("auth:unauthorized", onUnauthorized);
     return () => window.removeEventListener("auth:unauthorized", onUnauthorized);
@@ -763,11 +937,20 @@ export default function App() {
 
   useEffect(() => {
     if (token && !isCustomerMenu) {
-      verifyToken(token).catch(() => {
-        localStorage.removeItem("admin-token");
-        setToken("");
-        toast.error("Session expired or invalid. Please log in again.");
-      });
+      verifyToken(token)
+        .then((res) => {
+          if (res?.user) {
+            setUser(res.user);
+            localStorage.setItem("admin-user", JSON.stringify(res.user));
+          }
+        })
+        .catch(() => {
+          localStorage.removeItem("admin-token");
+          localStorage.removeItem("admin-user");
+          setToken("");
+          setUser(null);
+          toast.error("Session expired or invalid. Please log in again.");
+        });
     }
   }, [token, isCustomerMenu]);
 
@@ -794,9 +977,9 @@ export default function App() {
 
   if (!token) {
     return (
-      <div style={{ height: "100vh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
+      <div style={{ minHeight: "100dvh", width: "100vw", overflowY: "auto", background: "var(--bg-app)" }}>
         <Toaster position="top-right" toastOptions={{ style: { background: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontFamily: "'DM Sans', sans-serif", fontSize: 14 } }} />
-        <Login onLoginSuccess={setToken} />
+        <AuthScreen onLoginSuccess={(newToken, newUser) => { setToken(newToken); setUser(newUser); }} />
       </div>
     );
   }
@@ -824,31 +1007,63 @@ export default function App() {
 
   if (currentNavLayout === "sidebar") {
     return (
-      <div style={{ display: "flex", height: "100vh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
+      <div style={{ display: "flex", height: "100dvh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
         <Toaster position="top-right" toastOptions={{ style: { background: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontFamily: "'DM Sans', sans-serif", fontSize: 14 } }} />
-        <Sidebar active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders} onLogout={handleLogout} settings={settings} />
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", height: "100%" }}>
+        <div className="sidebar-desktop">
+          <Sidebar active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders} onLogout={handleLogout} settings={settings} user={user} />
+        </div>
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 240, display: "flex" }}
+          >
+            <div onClick={e => e.stopPropagation()} style={{ height: "100%" }}>
+              <Sidebar
+                active={page}
+                setActive={(id) => { setPage(id); setSidebarOpen(false); }}
+                lowCount={lowCount}
+                pendingOrders={pendingOrders}
+                onLogout={handleLogout}
+                settings={settings}
+                user={user}
+                onClose={() => setSidebarOpen(false)}
+              />
+            </div>
+          </div>
+        )}
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", height: "100%", minWidth: 0 }}>
           <div style={{
             background: "var(--bg-card)", borderBottom: "1px solid var(--border-color)",
-            padding: "16px 32px", display: "flex", alignItems: "center",
-            justifyContent: "space-between", flexShrink: 0
+            padding: "12px 18px", display: "flex", alignItems: "center",
+            justifyContent: "space-between", flexShrink: 0, gap: 10
           }}>
-            <div>
-              <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.4px", color: "var(--text-primary)" }}>{PAGE_TITLES[page]}</div>
-              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{today}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <button
+                className="mobile-sidebar-bar"
+                onClick={() => setSidebarOpen(true)}
+                style={{
+                  background: "var(--bg-input)", border: "1px solid var(--border-color)",
+                  color: "var(--text-primary)", borderRadius: 8, padding: "6px 10px",
+                  fontSize: 16, fontWeight: 700, alignItems: "center", justifyContent: "center"
+                }}
+              >☰</button>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.4px", color: "var(--text-primary)" }}>{PAGE_TITLES[page]}</div>
+                <div className="navbar-hide-mobile" style={{ fontSize: 12, color: "var(--text-secondary)" }}>{today}</div>
+              </div>
             </div>
-            <div style={{ display: "flex", gap: 10 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {pendingOrders > 0 && (
                 <div onClick={() => setPage("orders")} style={{
                   background: "rgba(249,115,22,0.12)", border: "1px solid rgba(249,115,22,0.3)", color: "var(--accent-color)",
-                  padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer"
-                }}>🕐 {pendingOrders} pending order{pendingOrders > 1 ? "s" : ""}</div>
+                  padding: "6px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer"
+                }}>🕐 {pendingOrders} pending</div>
               )}
               {lowCount > 0 && (
                 <div onClick={() => setPage("inventory")} style={{
                   background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.3)", color: "#EF4444",
-                  padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer"
-                }}>⚠ {lowCount} item{lowCount > 1 ? "s" : ""} low on stock</div>
+                  padding: "6px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer"
+                }}>⚠ {lowCount} low</div>
               )}
             </div>
           </div>
@@ -863,9 +1078,9 @@ export default function App() {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
+    <div style={{ display: "flex", flexDirection: "column", height: "100dvh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
       <Toaster position="top-right" toastOptions={{ style: { background: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontFamily: "'DM Sans', sans-serif", fontSize: 14 } }} />
-      <Navbar active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders} onLogout={handleLogout} settings={settings} />
+      <Navbar active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders} onLogout={handleLogout} settings={settings} user={user} />
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
         <div className="cylinder-page-frame">
           <div key={page} className="page-container">

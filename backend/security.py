@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import threading
 import time
 from collections import defaultdict, deque
@@ -12,6 +13,26 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    iterations = 200_000
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
+    return f"pbkdf2_sha256${iterations}${salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    try:
+        algo, iter_str, salt, expected_hex = stored_hash.split("$", 3)
+        if algo != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), int(iter_str))
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except Exception:
+        return False
 
 
 def get_jwt_secret() -> str:
@@ -34,11 +55,20 @@ def _b64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + padding)
 
 
-def create_access_token(subject: str = "owner") -> str:
+def create_access_token(
+    subject: str = "owner",
+    user_id: Optional[int] = None,
+    name: Optional[str] = None,
+    role: str = "owner",
+) -> str:
     now = int(time.time())
     exp = now + get_jwt_expire_minutes() * 60
     header = {"alg": "HS256", "typ": "JWT"}
-    payload = {"sub": subject, "role": "owner", "iat": now, "exp": exp}
+    payload = {"sub": subject, "role": role, "iat": now, "exp": exp}
+    if user_id is not None:
+        payload["user_id"] = user_id
+    if name:
+        payload["name"] = name
 
     header_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
     payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))

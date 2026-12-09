@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 import os, models
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from database import engine, SessionLocal
 from security import require_owner
 from routes import items, stock, suppliers, reports, menu, orders, tables, revenue, auth, customers
@@ -39,6 +39,23 @@ if engine.dialect.name == "sqlite":
                 pass
 
 models.Base.metadata.create_all(bind=engine)
+
+# Ensure new User credential columns exist on existing SQLite or Postgres tables
+_inspector = inspect(engine)
+if "users" in _inspector.get_table_names():
+    _user_cols = {c["name"] for c in _inspector.get_columns("users")}
+    with engine.connect() as conn:
+        if "email" not in _user_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR"))
+            conn.commit()
+        if "password_hash" not in _user_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR"))
+            conn.commit()
+        try:
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)"))
+            conn.commit()
+        except Exception:
+            conn.rollback()
 
 _startup_db = SessionLocal()
 try:

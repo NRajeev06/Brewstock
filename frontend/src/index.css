@@ -71,10 +71,12 @@ body {
   background: var(--bg-app);
   color: var(--text-primary);
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
 }
 
-#root { height: 100vh; display: flex; flex-direction: column; }
+#root { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
 
 button { font-family: inherit; cursor: pointer; }
 input, select, textarea { font-family: inherit; }
@@ -238,38 +240,283 @@ button:active, .nav-item-btn:active, .clickable:active, .alert-chip:active {
   50% { opacity: 0.1; }
 }
 
-/* ── Printable POS Settlement Receipt (Z-Report) ── */
+/* ── Responsive Layout Utilities (Desktop / Tablet / Mobile) ── */
+.page-pad {
+  padding: 32px;
+  box-sizing: border-box;
+}
+
+.responsive-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+}
+
+.grid-dashboard {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  gap: 20px;
+}
+
+.orders-columns {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  min-height: 0;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  align-items: start;
+}
+
+.pos-layout {
+  display: flex;
+  height: 100%;
+  background: var(--bg-app);
+  overflow: hidden;
+  position: relative;
+}
+
+.pos-menu-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.pos-cart-pane {
+  width: 340px;
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.pos-mobile-cart-bar {
+  display: none;
+}
+
+.pos-cart-close-btn {
+  display: none;
+}
+
+.mobile-sidebar-bar {
+  display: none;
+}
+
+.auth-card {
+  width: min(92vw, 440px);
+  padding: 36px 40px;
+}
+
+@media (max-width: 1024px) {
+  .cylinder-page-frame {
+    margin: 10px 12px 12px 12px;
+    height: calc(100% - 22px);
+    border-radius: 20px;
+  }
+
+  .page-pad {
+    padding: 20px;
+  }
+
+  .grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .grid-dashboard {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .navbar-hide-tablet {
+    display: none !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .pos-cart-pane {
+    display: none;
+  }
+
+  .pos-cart-pane.pos-cart-open {
+    display: flex;
+    position: fixed;
+    inset: 0;
+    width: 100% !important;
+    max-width: 100%;
+    z-index: 250;
+    border-left: none;
+  }
+
+  .pos-cart-close-btn {
+    display: inline-flex !important;
+  }
+
+  .pos-mobile-cart-bar {
+    display: flex;
+    padding: 10px 14px;
+    background: var(--bg-card);
+    border-top: 1px solid var(--border-color);
+    flex-shrink: 0;
+  }
+
+  .orders-columns {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+
+  .grid-2,
+  .grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar-desktop {
+    display: none !important;
+  }
+
+  .mobile-sidebar-bar {
+    display: flex !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .cylinder-page-frame {
+    margin: 6px;
+    height: calc(100% - 12px);
+    border-radius: 16px;
+  }
+
+  .page-pad {
+    padding: 14px;
+  }
+
+  .top-navbar-header {
+    height: 58px !important;
+    padding: 0 10px !important;
+    gap: 8px !important;
+  }
+
+  .navbar-hide-mobile {
+    display: none !important;
+  }
+
+  .grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .auth-card {
+    padding: 26px 20px;
+  }
+}
+
+@media (max-width: 420px) {
+  .grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Printable Receipts, KOT & Z-Report (Desktop + Tablet + Mobile) ── */
+#brewstock-print-root {
+  display: none;
+}
+
 .print-receipt-element {
   display: none;
 }
 
 @media print {
-  body > * {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body > *:not(#brewstock-print-root) {
     display: none !important;
   }
-  
-  .print-receipt-element, #printable-settlement-receipt {
+
+  #brewstock-print-root {
     display: block !important;
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
+    position: static !important;
     width: 100% !important;
-    height: auto !important;
-    margin: 0 !important;
-    padding: 24px !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 8px !important;
     background: #ffffff !important;
     color: #000000 !important;
     font-family: 'Courier New', Courier, monospace !important;
-    font-size: 13px !important;
+    font-size: 12.5px !important;
     line-height: 1.4 !important;
     box-sizing: border-box !important;
-    z-index: 9999999 !important;
   }
 
-  #printable-settlement-receipt * {
+  #brewstock-print-root * {
     visibility: visible !important;
     color: #000000 !important;
     background: transparent !important;
+  }
+
+  #brewstock-print-root .receipt-wrap {
+    width: 100%;
+  }
+
+  #brewstock-print-root .center {
+    text-align: center;
+  }
+
+  #brewstock-print-root .bold {
+    font-weight: bold;
+  }
+
+  #brewstock-print-root .dashed-line {
+    border-top: 1px dashed #000 !important;
+    margin: 6px 0;
+  }
+
+  #brewstock-print-root .row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 3px 0;
+  }
+
+  #brewstock-print-root .big,
+  #brewstock-print-root .big-hdr,
+  #brewstock-print-root .logo {
+    font-size: 16px;
+    font-weight: bold;
+    margin-bottom: 3px;
   }
 
   .no-print {

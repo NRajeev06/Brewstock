@@ -82,10 +82,10 @@ export default function Tables() {
   };
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
 
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16, marginBottom: 24 }}>
+      <div className="grid-3" style={{ marginBottom: 24 }}>
         {[
           { key: "available", icon: "✅" },
           { key: "occupied",  icon: "🔴" },

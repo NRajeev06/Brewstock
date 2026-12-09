@@ -90,10 +90,10 @@ export default function Revenue({ settings }) {
   const currencySymbol = settings?.currency_symbol || "₹";
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
 
       {/* Period Tabs */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 28 }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 24, flexWrap: "wrap" }}>
         {PERIODS.map(p => (
           <button key={p.id} onClick={() => setPeriod(p.id)} style={{
             padding: "10px 22px", borderRadius: 10, border: "none", fontWeight: 700, fontSize: 14,
@@ -137,7 +137,7 @@ export default function Revenue({ settings }) {
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
+          <div className="grid-2" style={{ marginBottom: 20 }}>
 
             {/* Revenue Chart */}
             <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 24 }}>
@@ -230,7 +230,7 @@ export default function Revenue({ settings }) {
                 No sales data yet
               </div>
             ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+              <div className="grid-2" style={{ gap: 16 }}>
 
                 {/* Bar chart */}
                 <div style={{ width: "100%", height: 240, minHeight: 240 }}>

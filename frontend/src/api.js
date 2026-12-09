@@ -203,11 +203,24 @@ export const downloadSampleCSV = () => {
   window.URL.revokeObjectURL(url);
 };
 
-export const loginAdmin = (password) =>
-  api.post("/auth/login", { password }).then(r => r.data);
+export const getAuthStatus = () =>
+  api.get("/auth/status", { skipAuth: true }).then(r => r.data);
+
+export const registerUser = (data) =>
+  api.post("/auth/register", data, { skipAuth: true }).then(r => r.data);
+
+export const loginAdmin = (credentials) => {
+  const payload = typeof credentials === "string"
+    ? { password: credentials }
+    : credentials;
+  return api.post("/auth/login", payload).then(r => r.data);
+};
 
 export const verifyToken = (token) =>
   api.get("/auth/verify-token", { params: { token } }).then(r => r.data);
+
+export const getMe = () =>
+  api.get("/auth/me").then(r => r.data);
 
 export const getSettings = () =>
   api.get("/auth/settings", { params: { cafe_id: CAFE_ID } }).then(r => r.data);

@@ -1,9 +1,13 @@
 from fastapi import APIRouter, HTTPException, status, Depends
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from database import get_db
-from security import bearer_scheme, create_access_token, verify_access_token, require_owner
+from security import (
+    bearer_scheme, create_access_token, verify_access_token,
+    require_owner, hash_password, verify_password
+)
 from typing import Optional
 import hmac
 import os
@@ -13,7 +17,16 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 class LoginRequest(BaseModel):
+    email: Optional[str] = None
+    username: Optional[str] = None
     password: str
+
+
+class RegisterRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+    cafe_name: Optional[str] = None
 
 
 class SettingsUpdate(BaseModel):
@@ -45,16 +58,134 @@ def _get_expected_owner_password(db: Session) -> str:
     return os.getenv("ADMIN_PASSWORD", "admin123")
 
 
+@router.get("/status")
+def auth_status(db: Session = Depends(get_db)):
+    user_count = (
+        db.query(models.User)
+        .filter(models.User.email.isnot(None), models.User.password_hash.isnot(None))
+        .count()
+    )
+    return {"has_users": user_count > 0}
+
+
+@router.post("/register", status_code=201)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    name = (payload.name or "").strip()
+    identifier = (payload.email or "").strip().lower()
+    password = payload.password or ""
+
+    if not name:
+        raise HTTPException(status_code=400, detail="Name is required")
+    if not identifier or len(identifier) < 3:
+        raise HTTPException(status_code=400, detail="Email or username must be at least 3 characters")
+    if len(password) < 4:
+        raise HTTPException(status_code=400, detail="Password must be at least 4 characters")
+
+    existing = (
+        db.query(models.User)
+        .filter(func.lower(models.User.email) == identifier)
+        .first()
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="An account with this email or username already exists")
+
+    cafe = db.query(models.Cafe).filter(models.Cafe.id == 1).first()
+    if not cafe:
+        cafe = models.Cafe(
+            id=1,
+            name=(payload.cafe_name or "").strip() or "BrewStock Cafe",
+            currency_symbol="₹",
+            admin_password=os.getenv("OWNER_PASSWORD", "admin123"),
+        )
+        db.add(cafe)
+        db.flush()
+
+    existing_users_count = (
+        db.query(models.User)
+        .filter(models.User.email.isnot(None), models.User.password_hash.isnot(None))
+        .count()
+    )
+    role = "owner" if existing_users_count == 0 else "staff"
+    if existing_users_count == 0 and (payload.cafe_name or "").strip():
+        cafe.name = payload.cafe_name.strip()
+
+    user = models.User(
+        cafe_id=cafe.id,
+        name=name,
+        email=identifier,
+        password_hash=hash_password(password),
+        role=role,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(
+        subject=user.email,
+        user_id=user.id,
+        name=user.name,
+        role=user.role,
+    )
+    return {
+        "authenticated": True,
+        "token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+        },
+    }
+
+
 @router.post("/login")
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    expected_password = _get_expected_owner_password(db)
+    identifier = (payload.email or payload.username or "").strip().lower()
 
+    if identifier:
+        user = (
+            db.query(models.User)
+            .filter(func.lower(models.User.email) == identifier)
+            .first()
+        )
+        if user and user.password_hash and verify_password(payload.password, user.password_hash):
+            token = create_access_token(
+                subject=user.email,
+                user_id=user.id,
+                name=user.name,
+                role=user.role or "owner",
+            )
+            return {
+                "authenticated": True,
+                "token": token,
+                "token_type": "bearer",
+                "user": {
+                    "id": user.id,
+                    "name": user.name,
+                    "email": user.email,
+                    "role": user.role or "owner",
+                },
+            }
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email/username or password"
+        )
+
+    # Backwards-compatible owner password login when no identifier is supplied
+    expected_password = _get_expected_owner_password(db)
     if hmac.compare_digest(payload.password, expected_password):
-        token = create_access_token(subject="owner")
+        token = create_access_token(subject="owner", name="Owner", role="owner")
         return {
             "authenticated": True,
             "token": token,
             "token_type": "bearer",
+            "user": {
+                "id": None,
+                "name": "Owner",
+                "email": "owner",
+                "role": "owner",
+            },
         }
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -68,8 +199,26 @@ def verify_token(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ):
     raw_token = credentials.credentials if credentials and credentials.credentials else token
-    verify_access_token(raw_token or "")
-    return {"valid": True}
+    payload = verify_access_token(raw_token or "")
+    return {
+        "valid": True,
+        "user": {
+            "id": payload.get("user_id"),
+            "name": payload.get("name") or "Owner",
+            "email": payload.get("sub") or "owner",
+            "role": payload.get("role") or "owner",
+        },
+    }
+
+
+@router.get("/me")
+def get_me(current_user: dict = Depends(require_owner)):
+    return {
+        "id": current_user.get("user_id"),
+        "name": current_user.get("name") or "Owner",
+        "email": current_user.get("sub") or "owner",
+        "role": current_user.get("role") or "owner",
+    }
 
 
 @router.get("/settings")
@@ -184,8 +333,22 @@ def change_password(
     payload: ChangePasswordRequest,
     cafe_id: int = 1,
     db: Session = Depends(get_db),
-    _: dict = Depends(require_owner),
+    current_user: dict = Depends(require_owner),
 ):
+    user_id = current_user.get("user_id")
+    if user_id is not None:
+        user = db.query(models.User).filter(models.User.id == user_id).first()
+        if not user or not user.password_hash:
+            raise HTTPException(status_code=404, detail="User not found")
+        if not verify_password(payload.old_password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Incorrect old password"
+            )
+        user.password_hash = hash_password(payload.new_password)
+        db.commit()
+        return {"status": "success", "message": "Password updated successfully"}
+
     cafe = db.query(models.Cafe).filter(models.Cafe.id == cafe_id).first()
     if not cafe:
         raise HTTPException(status_code=404, detail="Cafe not found")

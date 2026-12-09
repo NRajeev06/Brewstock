@@ -123,9 +123,9 @@ export default function MenuManagement({ settings }) {
   const f = (k, v) => setForm(p => ({ ...p, [k]: v }));
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
 
-      <div style={{ display: "flex", gap: 12, marginBottom: 24, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: 12, marginBottom: 24, alignItems: "center", flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 8, flex: 1, flexWrap: "wrap" }}>
           <button onClick={() => setActiveCategory("all")} style={{
             padding: "8px 16px", borderRadius: 10,

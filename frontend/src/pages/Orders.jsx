@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getOrders, updateOrderStatus, deleteOrder, collectPayment, createPaymentQR, checkPaymentStatus, triggerCardTerminal } from "../api";
 import Modal from "../components/Modal";
+import { printDocumentHtml, buildBillHtml, buildKotHtml } from "../utils/printReceipt";
 import toast from "react-hot-toast";
 
 const STATUS_STYLE = {
@@ -214,74 +215,20 @@ export default function Orders({ settings }) {
       });
       return;
     }
+    printDocumentHtml(buildBillHtml(order, settings));
+  };
 
-    const now = new Date().toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" });
-    const gst = (order.total_amount * 0.05 / 1.05).toFixed(0);
-    const subtotal = (order.total_amount - parseFloat(gst)).toFixed(0);
-
-    const content = `
-      <html>
-      <head>
-        <title>Bill - Order #${order.id}</title>
-        <style>
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          body { font-family: monospace; font-size: 12px; width: 280px; margin: 0 auto; padding: 10px; }
-          .center { text-align: center; }
-          .bold { font-weight: bold; }
-          .line { border-top: 1px dashed #000; margin: 6px 0; }
-          .row { display: flex; justify-content: space-between; margin: 3px 0; }
-          .big { font-size: 16px; font-weight: bold; }
-          .logo { font-size: 18px; font-weight: bold; margin-bottom: 4px; }
-          @media print {
-            body { width: 80mm; }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="center logo">BrewStock Cafe</div>
-        <div class="center">Thank you for visiting!</div>
-        <div class="line"></div>
-        <div>Order #: ${order.id}</div>
-        <div>Date: ${now}</div>
-        <div>Customer: ${order.customer_name || "Walk-in"}</div>
-        <div>Table: ${order.table_number || "N/A"}</div>
-        ${order.payment_method ? `<div>Payment: ${order.payment_method.toUpperCase()}</div>` : ""}
-        <div class="line"></div>
-        <div class="row bold"><span>Item</span><span>Amt</span></div>
-        <div class="line"></div>
-        ${order.order_items.map(item => `
-          <div class="row">
-            <span>${item.quantity}x ${item.menu_item?.name || "Item"}</span>
-            <span>Rs.${item.subtotal.toFixed(0)}</span>
-          </div>
-        `).join("")}
-        <div class="line"></div>
-        <div class="row"><span>Subtotal</span><span>Rs.${subtotal}</span></div>
-        <div class="row"><span>GST (5%)</span><span>Rs.${gst}</span></div>
-        <div class="line"></div>
-        <div class="row big bold"><span>TOTAL</span><span>Rs.${order.total_amount.toFixed(0)}</span></div>
-        <div class="line"></div>
-        <div class="center" style="margin-top:8px">Powered by BrewStock</div>
-      </body>
-      </html>
-    `;
-
-    let iframe = document.getElementById("print-iframe");
-    if (!iframe) {
-      iframe = document.createElement("iframe");
-      iframe.id = "print-iframe";
-      iframe.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:400px;height:600px;border:none;";
-      document.body.appendChild(iframe);
-    }
-
-    iframe.onload = () => {
-      setTimeout(() => {
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
-      }, 300);
-    };
-
-    iframe.srcdoc = content;
+  const handlePrintKot = (order) => {
+    const isTakeaway = (order.note || "").toUpperCase().includes("TAKEAWAY") || !order.table_number;
+    printDocumentHtml(buildKotHtml({
+      orderId: order.id,
+      cartItems: order.order_items || [],
+      orderType: isTakeaway ? "takeaway" : "dine_in",
+      tableName: order.table_number,
+      customerName: order.customer_name,
+      note: order.note,
+      cafeName: settings?.name || "BrewStock Café",
+    }));
   };
 
   const pending   = orders.filter(o => o.status !== "completed");
@@ -294,9 +241,9 @@ export default function Orders({ settings }) {
   };
 
   return (
-    <div style={{ padding: 32, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
+    <div className="page-pad" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
 
-      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center", flexShrink: 0 }}>
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center", flexShrink: 0, flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {["all", "pending", "completed"].map(s => (
             <button key={s} onClick={() => setFilter(s)} style={{
@@ -337,7 +284,7 @@ export default function Orders({ settings }) {
       )}
 
       {filter === "all" ? (
-        <div style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 16, minHeight: 0 }}>
+        <div className="orders-columns">
           {[
             { key: "pending",   list: pending },
             { key: "completed", list: completed },
@@ -370,6 +317,7 @@ export default function Orders({ settings }) {
                       onDelete={handleDelete}
                       onPayment={() => setPaymentModal(order)}
                       onPrint={handlePrint}
+                      onPrintKot={handlePrintKot}
                       settings={settings}
                     />
                   ))}
@@ -394,6 +342,7 @@ export default function Orders({ settings }) {
               onDelete={handleDelete}
               onPayment={() => setPaymentModal(order)}
               onPrint={handlePrint}
+              onPrintKot={handlePrintKot}
               wide
               settings={settings}
             />
@@ -818,7 +767,7 @@ export default function Orders({ settings }) {
   );
 }
 
-function OrderCard({ order, onUpdate, onDelete, onPayment, onPrint, wide, settings }) {
+function OrderCard({ order, onUpdate, onDelete, onPayment, onPrint, onPrintKot, wide, settings }) {
   const s = STATUS_STYLE[order.status] || STATUS_STYLE.pending;
   const isPaid = order.payment_status === "paid";
   const formatTime = (iso) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -826,7 +775,7 @@ function OrderCard({ order, onUpdate, onDelete, onPayment, onPrint, wide, settin
   return (
     <div style={{
       background: "var(--bg-card)", borderRadius: 14, border: "1px solid var(--border-color)",
-      padding: 16, display: wide ? "flex" : "block", gap: wide ? 20 : 0,
+      padding: 16, display: wide ? "flex" : "block", flexWrap: wide ? "wrap" : "nowrap", gap: wide ? 16 : 0,
       alignItems: wide ? "flex-start" : "unset"
     }}>
       <div style={{ flex: wide ? "0 0 200px" : "unset", marginBottom: wide ? 0 : 12 }}>
@@ -899,6 +848,11 @@ function OrderCard({ order, onUpdate, onDelete, onPayment, onPrint, wide, settin
             whiteSpace: "nowrap", flexShrink: 0, flex: 1
           }}>🖨️ Print Bill</button>
         )}
+        <button onClick={() => onPrintKot(order)} style={{
+          background: "var(--bg-input)", color: "var(--text-primary)", border: "1px solid var(--border-color)",
+          padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 11, cursor: "pointer",
+          whiteSpace: "nowrap", flexShrink: 0, flex: 1
+        }}>🧾 Print KOT</button>
         <button onClick={() => onDelete(order.id)} style={{
           border: "1px solid rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.1)",
           color: "#EF4444", borderRadius: 8, padding: "8px 10px", fontSize: 11, fontWeight: 600, cursor: "pointer",

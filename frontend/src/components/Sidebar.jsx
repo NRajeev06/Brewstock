@@ -13,12 +13,13 @@ const NAV = [
   { id: "settings",  label: "Settings",        icon: "⚙" },
 ];
 
-export default function Sidebar({ active, setActive, lowCount, pendingOrders, onLogout, settings }) {
+export default function Sidebar({ active, setActive, lowCount, pendingOrders, onLogout, settings, user, onClose }) {
+  const userInitial = (user?.name || "O").trim().charAt(0).toUpperCase() || "O";
   return (
     <div style={{
       width: 224, background: "var(--bg-card)", display: "flex",
       flexDirection: "column", padding: "24px 0", flexShrink: 0,
-      height: "100vh", borderRight: "1px solid var(--border-color)",
+      height: "100dvh", borderRight: "1px solid var(--border-color)",
       transition: "background-color 0.25s ease, border-color 0.25s ease"
     }}>
       <div style={{ padding: "0 22px 28px", display: "flex", alignItems: "center", gap: 10 }}>
@@ -27,10 +28,13 @@ export default function Sidebar({ active, setActive, lowCount, pendingOrders, on
           display: "flex", alignItems: "center", justifyContent: "center", fontSize: 19,
           color: "#fff", transition: "background-color 0.25s ease"
         }}>☕</div>
-        <div>
+        <div style={{ flex: 1 }}>
           <div style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 15, letterSpacing: "-0.3px", transition: "color 0.25s ease" }}>{settings?.name || "BrewStock"}</div>
           <div style={{ color: "var(--text-secondary)", fontSize: 11, transition: "color 0.25s ease" }}>Café POS System</div>
         </div>
+        {onClose && (
+          <button onClick={onClose} style={{ background: "none", border: "none", color: "var(--text-secondary)", fontSize: 18, cursor: "pointer" }}>✕</button>
+        )}
       </div>
 
       <div style={{ flex: 1, padding: "0 12px", overflowY: "auto" }}>
@@ -69,10 +73,10 @@ export default function Sidebar({ active, setActive, lowCount, pendingOrders, on
             width: 32, height: 32, borderRadius: "50%", background: "var(--accent-color)",
             display: "flex", alignItems: "center", justifyContent: "center",
             color: "#fff", fontWeight: 700, fontSize: 13, transition: "background-color 0.25s ease"
-          }}>O</div>
+          }}>{userInitial}</div>
           <div>
-            <div style={{ color: "var(--text-primary)", fontSize: 13, fontWeight: 600, transition: "color 0.25s ease" }}>Owner</div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 11, transition: "color 0.25s ease" }}>BrewStock Pro</div>
+            <div style={{ color: "var(--text-primary)", fontSize: 13, fontWeight: 600, transition: "color 0.25s ease" }}>{user?.name || "Owner"}</div>
+            <div style={{ color: "var(--text-secondary)", fontSize: 11, transition: "color 0.25s ease", textTransform: "capitalize" }}>{user?.role || "Owner"}</div>
           </div>
         </div>
         {onLogout && (

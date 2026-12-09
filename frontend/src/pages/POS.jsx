@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createOrder, getTables, updateTable, getDailySettlement, searchCustomerByPhone, createCustomer, getMenuCategories, getMenuItems } from "../api";
 import Modal from "../components/Modal";
+import { printDocumentHtml, buildKotHtml, buildSettlementHtml } from "../utils/printReceipt";
 import toast from "react-hot-toast";
 
 const GST_RATE = 0.05;
@@ -39,6 +40,7 @@ export default function POS({ settings, setPage }) {
   const [discountVal, setDiscountVal] = useState(0);
   const [serviceChargeRate, setServiceChargeRate] = useState(0); // 0 or 0.05
   const [showDiscountModal, setShowDiscountModal] = useState(false);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
   const load = () => {
     Promise.all([
@@ -61,6 +63,11 @@ export default function POS({ settings, setPage }) {
     getDailySettlement()
       .then(setSettlementData)
       .finally(() => setLoadingSettlement(false));
+  };
+
+  const handlePrintSettlement = () => {
+    if (!settlementData) return;
+    printDocumentHtml(buildSettlementHtml({ settlementData, openingFloat, settings }));
   };
 
   const handleLookupCustomer = async () => {
@@ -134,90 +141,16 @@ export default function POS({ settings, setPage }) {
   const pointsEarned = Math.max(0, Math.floor(Math.max(0, subtotal - discountAmt) / 100));
 
   const printKOT = (newOrder, cartItems, currentOrderType, currentSelectedTable, currentCustomer, currentNote) => {
-    const nowStr = new Date().toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" });
-    const orderId = newOrder?.id || "NEW";
-    const tableStr = currentOrderType === "dine_in" ? (currentSelectedTable?.name || "Table") : "TAKEAWAY";
-    const cafeName = settings?.name || "BrewStock Café";
-
-    const content = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>KOT - Order #${orderId}</title>
-        <style>
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          body {
-            font-family: 'Courier New', Courier, monospace;
-            font-size: 13px;
-            width: 280px;
-            margin: 0 auto;
-            padding: 12px;
-            color: #000;
-            background: #fff;
-          }
-          .center { text-align: center; }
-          .bold { font-weight: bold; }
-          .line { border-top: 2px dashed #000; margin: 8px 0; }
-          .row { display: flex; justify-content: space-between; margin: 5px 0; font-size: 14px; }
-          .big-hdr { font-size: 18px; font-weight: bold; text-transform: uppercase; margin-bottom: 4px; }
-          @media print {
-            body { width: 80mm; padding: 4px; }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="center bold big-hdr">${cafeName}</div>
-        <div class="center bold" style="font-size: 14px; letter-spacing: 1px;">*** KITCHEN ORDER TICKET (KOT) ***</div>
-        <div class="line"></div>
-
-        <div style="font-size: 14px;" class="bold">KOT ORDER #: ${orderId}</div>
-        <div>DATE/TIME: ${nowStr}</div>
-        <div>ORDER TYPE: <span class="bold">${currentOrderType === "dine_in" ? `DINE IN (${tableStr})` : "TAKEAWAY"}</span></div>
-        ${currentCustomer ? `<div>CUSTOMER: ${currentCustomer}</div>` : ""}
-        
-        <div class="line"></div>
-
-        <div class="row bold" style="border-bottom: 1px solid #000; padding-bottom: 4px;">
-          <span>QTY & ITEM NAME</span>
-        </div>
-
-        ${cartItems.map(item => `
-          <div class="row bold" style="margin: 6px 0;">
-            <span style="font-size: 15px;">${item.qty}x ${item.name}</span>
-          </div>
-        `).join("")}
-
-        ${currentNote ? `
-          <div class="line"></div>
-          <div class="bold" style="font-size: 13px;">INSTRUCTIONS:</div>
-          <div style="font-size: 13px; font-style: italic;">${currentNote}</div>
-        ` : ""}
-
-        <div class="line"></div>
-
-        <div class="center bold" style="margin-top: 8px; font-size: 12px;">
-          *** FOR KITCHEN USE ONLY ***
-        </div>
-      </body>
-      </html>
-    `;
-
-    let iframe = document.getElementById("kot-print-iframe");
-    if (!iframe) {
-      iframe = document.createElement("iframe");
-      iframe.id = "kot-print-iframe";
-      iframe.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:400px;height:600px;border:none;";
-      document.body.appendChild(iframe);
-    }
-
-    iframe.onload = () => {
-      setTimeout(() => {
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
-      }, 250);
-    };
-
-    iframe.srcdoc = content;
+    const html = buildKotHtml({
+      orderId: newOrder?.id,
+      cartItems,
+      orderType: currentOrderType,
+      tableName: currentSelectedTable?.name,
+      customerName: currentCustomer,
+      note: currentNote,
+      cafeName: settings?.name || "BrewStock Café",
+    });
+    printDocumentHtml(html);
   };
 
   const placeOrder = async () => {
@@ -264,6 +197,7 @@ export default function POS({ settings, setPage }) {
       setPointsToRedeem(0);
       setNote("");
       setSelectedTable(null);
+      setMobileCartOpen(false);
       load();
 
       if (setPage) {
@@ -283,19 +217,20 @@ export default function POS({ settings, setPage }) {
   );
 
   const availableTables = tables.filter(t => t.status === "available");
+  const totalCartItems = cart.reduce((s, c) => s + c.qty, 0);
 
   return (
-    <div style={{ display: "flex", height: "100%", background: "var(--bg-app)", overflow: "hidden" }}>
+    <div className="pos-layout">
 
       {/* Left — Menu */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div className="pos-menu-pane">
 
         {/* Top bar */}
-        <div style={{ background: "var(--bg-card)", padding: "14px 20px", display: "flex", gap: 12, alignItems: "center", borderBottom: "1px solid var(--border-color)" }}>
+        <div style={{ background: "var(--bg-card)", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: "1px solid var(--border-color)" }}>
           <div style={{ display: "flex", background: "var(--bg-app)", borderRadius: 10, padding: 4, gap: 4 }}>
             {["dine_in", "takeaway"].map(type => (
               <button key={type} onClick={() => { setOrderType(type); if (type === "takeaway") setSelectedTable(null); }} style={{
-                padding: "8px 16px", borderRadius: 8, border: "none", fontWeight: 700, fontSize: 13,
+                padding: "8px 12px", borderRadius: 8, border: "none", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap",
                 background: orderType === type ? "var(--accent-color)" : "transparent",
                 color: orderType === type ? "#fff" : "#5A5E68"
               }}>{type === "dine_in" ? "🪑 Dine In" : "🥡 Takeaway"}</button>
@@ -304,7 +239,7 @@ export default function POS({ settings, setPage }) {
 
           {orderType === "dine_in" && (
             <button onClick={() => setShowTablePicker(true)} style={{
-              padding: "9px 16px", borderRadius: 10,
+              padding: "9px 14px", borderRadius: 10, whiteSpace: "nowrap",
               border: `1px solid ${selectedTable ? "var(--accent-color)" : "var(--border-color)"}`,
               background: selectedTable ? "rgba(249,115,22,0.12)" : "var(--bg-app)",
               color: selectedTable ? "var(--accent-color)" : "var(--text-secondary)", fontSize: 13, fontWeight: 600
@@ -314,16 +249,16 @@ export default function POS({ settings, setPage }) {
           )}
 
           <input value={customer} onChange={e => setCustomer(e.target.value)} placeholder="Customer name"
-            style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 13, outline: "none", flex: 1 }} />
+            style={{ padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 13, outline: "none", flex: "1 1 130px", minWidth: 120 }} />
 
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Search menu…"
-            style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 13, outline: "none", width: 160 }} />
+            style={{ padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 13, outline: "none", flex: "1 1 130px", minWidth: 120 }} />
 
           {/* Daily Settlement Button */}
           <button
             onClick={handleOpenSettlement}
             style={{
-              padding: "9px 16px", borderRadius: 10, border: "1px solid rgba(139,92,246,0.3)",
+              padding: "9px 14px", borderRadius: 10, border: "1px solid rgba(139,92,246,0.3)",
               background: "rgba(139,92,246,0.12)", color: "#8B5CF6", fontSize: 13, fontWeight: 700,
               display: "flex", alignItems: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap"
             }}
@@ -384,14 +319,39 @@ export default function POS({ settings, setPage }) {
             </div>
           )}
         </div>
+        {/* Mobile/Tablet Bottom Cart Bar */}
+        <div className="pos-mobile-cart-bar">
+          <button
+            onClick={() => setMobileCartOpen(true)}
+            style={{
+              width: "100%", background: "var(--accent-color)", color: "#fff", border: "none",
+              padding: "12px 18px", borderRadius: 12, fontWeight: 700, fontSize: 14,
+              display: "flex", justifyContent: "space-between", alignItems: "center"
+            }}
+          >
+            <span>🛒 Current Order ({totalCartItems})</span>
+            <span>{currencySymbol}{finalTotal.toFixed(0)} • View Cart</span>
+          </button>
+        </div>
       </div>
 
       {/* Right — Cart */}
-      <div style={{ width: 340, background: "var(--bg-card)", display: "flex", flexDirection: "column", borderLeft: "1px solid var(--border-color)" }}>
-        <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border-color)" }}>
-          <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>Current Order</div>
-          {orderType === "dine_in" && selectedTable && <div style={{ fontSize: 12, color: "var(--accent-color)", marginTop: 2 }}>🪑 {selectedTable.name}</div>}
-          {orderType === "takeaway" && <div style={{ fontSize: 12, color: "#3B82F6", marginTop: 2 }}>🥡 Takeaway</div>}
+      <div className={`pos-cart-pane ${mobileCartOpen ? "pos-cart-open" : ""}`}>
+        <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border-color)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>Current Order</div>
+            {orderType === "dine_in" && selectedTable && <div style={{ fontSize: 12, color: "var(--accent-color)", marginTop: 2 }}>🪑 {selectedTable.name}</div>}
+            {orderType === "takeaway" && <div style={{ fontSize: 12, color: "#3B82F6", marginTop: 2 }}>🥡 Takeaway</div>}
+          </div>
+          <button
+            className="pos-cart-close-btn"
+            onClick={() => setMobileCartOpen(false)}
+            style={{
+              background: "var(--bg-input)", border: "1px solid var(--border-color)",
+              color: "var(--text-primary)", borderRadius: 8, padding: "6px 10px",
+              fontSize: 13, fontWeight: 700, cursor: "pointer", alignItems: "center"
+            }}
+          >✕ Close</button>
         </div>
 
         {/* Customer CRM & Loyalty Lookup Box */}
@@ -603,7 +563,7 @@ export default function POS({ settings, setPage }) {
       {/* Table Picker Modal */}
       {showTablePicker && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 300 }} onClick={() => setShowTablePicker(false)}>
-          <div style={{ background: "var(--bg-card)", borderRadius: 18, padding: 28, width: 480, border: "1px solid var(--border-color)" }} onClick={e => e.stopPropagation()}>
+          <div style={{ background: "var(--bg-card)", borderRadius: 18, padding: 24, width: "min(94vw, 480px)", maxHeight: "88dvh", overflowY: "auto", border: "1px solid var(--border-color)" }} onClick={e => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 20 }}>
               <div style={{ fontWeight: 700, fontSize: 17, color: "var(--text-primary)" }}>Select a Table</div>
               <button onClick={() => setShowTablePicker(false)} style={{ border: "none", background: "none", color: "var(--text-secondary)", fontSize: 20 }}>✕</button>
@@ -691,7 +651,7 @@ export default function POS({ settings, setPage }) {
               </div>
 
               {/* Key Stat Grid */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+              <div className="grid-4" style={{ gap: 10 }}>
                 <div style={{ background: "var(--bg-input)", borderRadius: 12, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
                   <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>TOTAL REVENUE</div>
                   <div style={{ fontSize: 18, fontWeight: 800, color: "#10B981", marginTop: 4 }}>{currencySymbol}{settlementData.total_revenue.toFixed(2)}</div>
@@ -715,7 +675,7 @@ export default function POS({ settings, setPage }) {
                 <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-primary)", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 12 }}>
                   💵 Payment Breakdown & Cash Drawer
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginBottom: 14 }}>
+                <div className="grid-3" style={{ gap: 12, marginBottom: 14 }}>
                   <div style={{ padding: 10, borderRadius: 10, background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.2)" }}>
                     <div style={{ fontSize: 11, color: "#10B981", fontWeight: 700 }}>💵 CASH SALES</div>
                     <div style={{ fontSize: 16, fontWeight: 800, color: "#10B981", marginTop: 4 }}>{currencySymbol}{settlementData.cash_revenue.toFixed(2)}</div>

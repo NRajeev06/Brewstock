@@ -23,8 +23,8 @@ export default function Dashboard({ setPage, settings }) {
   );
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 16, marginBottom: 28 }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
+      <div className="grid-4" style={{ marginBottom: 28 }}>
         {[
           { label: "Total Items",      value: stats.total_items,         icon: "📦", color: "#3B82F6", bg: "rgba(59,130,246,0.12)" },
           { label: "Low Stock Alerts", value: stats.low_stock_count,     icon: "⚠",  color: "#F59E0B", bg: "rgba(245,158,11,0.12)" },
@@ -48,8 +48,8 @@ export default function Dashboard({ setPage, settings }) {
         ))}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 20 }}>
-        <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", overflow: "hidden" }}>
+      <div className="grid-dashboard">
+        <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", overflow: "hidden", minWidth: 0 }}>
           <div style={{ padding: "18px 24px", borderBottom: "1px solid var(--border-color)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)" }}>⚠ Low Stock Alerts</div>
             <button onClick={exportCSV} style={{
@@ -60,6 +60,7 @@ export default function Dashboard({ setPage, settings }) {
           {stats.low_stock_items.length === 0 ? (
             <div style={{ padding: 40, textAlign: "center", color: "#5A5E68" }}>✅ All items are well stocked!</div>
           ) : (
+            <div className="responsive-table-wrap">
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr style={{ background: "var(--bg-input)" }}>
@@ -95,6 +96,7 @@ export default function Dashboard({ setPage, settings }) {
                 })}
               </tbody>
             </table>
+            </div>
           )}
         </div>
 

@@ -5,9 +5,11 @@ export default function Modal({ title, onClose, children, width = 480 }) {
       display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200
     }} onClick={onClose}>
       <div style={{
-        background: "var(--bg-card)", borderRadius: 18, padding: 28, width,
+        background: "var(--bg-card)", borderRadius: 18, padding: "22px 20px",
+        width: typeof width === "number" ? `min(94vw, ${width}px)` : width,
+        maxWidth: "94vw",
         border: "1px solid var(--border-color)", boxShadow: "var(--shadow-modal)",
-        maxHeight: "90vh", overflowY: "auto",
+        maxHeight: "90dvh", overflowY: "auto",
         transition: "background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease"
       }} onClick={e => e.stopPropagation()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 22 }}>

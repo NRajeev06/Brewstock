@@ -40,7 +40,7 @@ export default function Suppliers() {
   const f = (k, v) => setForm(p => ({ ...p, [k]: v }));
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 20 }}>
         <button onClick={() => setModal(true)} style={{
           background: "var(--accent-color)", color: "#fff", border: "none",
@@ -53,7 +53,7 @@ export default function Suppliers() {
           No suppliers yet. Add your first supplier!
         </div>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16 }}>
+        <div className="grid-3">
           {suppliers.map(s => (
             <div key={s.id} style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 24 }}>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>

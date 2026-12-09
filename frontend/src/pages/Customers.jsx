@@ -46,10 +46,10 @@ export default function Customers({ settings }) {
   const avgSpend = customers.length ? (totalSpendAll / customers.length).toFixed(0) : 0;
 
   return (
-    <div style={{ padding: 32, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
+    <div className="page-pad" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
       
       {/* Top Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexShrink: 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexShrink: 0, flexWrap: "wrap", gap: 12 }}>
         <div>
           <h2 style={{ fontSize: 22, fontWeight: 800, color: "var(--text-primary)", margin: 0, letterSpacing: "-0.5px" }}>
             👥 Customer CRM & Loyalty Rewards
@@ -72,7 +72,7 @@ export default function Customers({ settings }) {
       </div>
 
       {/* Metric Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14, marginBottom: 20, flexShrink: 0 }}>
+      <div className="grid-4" style={{ gap: 14, marginBottom: 20, flexShrink: 0 }}>
         <div style={{ background: "var(--bg-card)", borderRadius: 14, padding: 16, border: "1px solid var(--border-color)" }}>
           <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 700, textTransform: "uppercase" }}>TOTAL CUSTOMERS</div>
           <div style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", marginTop: 6 }}>{customers.length}</div>
@@ -108,7 +108,7 @@ export default function Customers({ settings }) {
       </div>
 
       {/* Customers Table */}
-      <div style={{ flex: 1, overflowY: "auto", background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)" }}>
+      <div className="responsive-table-wrap" style={{ flex: 1, overflowY: "auto", background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)" }}>
         {loading ? (
           <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: 60 }}>Loading customer database…</div>
         ) : customers.length === 0 ? (

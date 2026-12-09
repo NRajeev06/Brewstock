@@ -15,7 +15,8 @@ const NAV = [
   { id: "settings",  label: "Settings",        icon: "⚙" },
 ];
 
-export default function Navbar({ active, setActive, lowCount, pendingOrders, onLogout, settings }) {
+export default function Navbar({ active, setActive, lowCount, pendingOrders, onLogout, settings, user }) {
+  const userInitial = (user?.name || "O").trim().charAt(0).toUpperCase() || "O";
   const [time, setTime] = useState("");
   const [showMenuDropdown, setShowMenuDropdown] = useState(false);
   const navRef = useRef(null);
@@ -75,14 +76,14 @@ export default function Navbar({ active, setActive, lowCount, pendingOrders, onL
           <div style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 15, letterSpacing: "-0.4px", lineHeight: 1.1 }}>
             {settings?.name || "BrewStock"}
           </div>
-          <div style={{ color: "var(--text-secondary)", fontSize: 10, fontWeight: 600, marginTop: 1 }}>
+          <div className="navbar-hide-mobile" style={{ color: "var(--text-secondary)", fontSize: 10, fontWeight: 600, marginTop: 1 }}>
             Café POS
           </div>
         </div>
       </div>
 
       {/* Middle Centered Navigation Bar */}
-      <div style={{ flex: 1, display: "flex", justifyContent: "center", overflow: "hidden" }}>
+      <div className="navbar-hide-mobile" style={{ flex: 1, display: "flex", justifyContent: "center", overflow: "hidden" }}>
         <nav 
           ref={navRef}
           onWheel={handleWheel}
@@ -96,6 +97,7 @@ export default function Navbar({ active, setActive, lowCount, pendingOrders, onL
             gap: 2,
             overflowX: "auto",
             scrollBehavior: "smooth",
+            touchAction: "pan-x",
             maxWidth: "100%",
             boxShadow: "inset 0 2px 4px rgba(0,0,0,0.1)"
           }} 
@@ -210,7 +212,7 @@ export default function Navbar({ active, setActive, lowCount, pendingOrders, onL
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
         
         {/* Alerts */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div className="navbar-hide-mobile" style={{ display: "flex", alignItems: "center", gap: 6 }}>
           {pendingOrders > 0 && (
             <div 
               onClick={() => setActive("orders")} 
@@ -243,7 +245,7 @@ export default function Navbar({ active, setActive, lowCount, pendingOrders, onL
         </div>
 
         {/* Date & Time pill */}
-        <div style={{
+        <div className="navbar-hide-tablet" style={{
           fontSize: 11.5, fontWeight: 600, color: "var(--text-secondary)",
           background: "var(--bg-input)", padding: "5px 10px", borderRadius: 8,
           border: "1px solid var(--border-color)", display: "flex", alignItems: "center", gap: 6
@@ -255,12 +257,14 @@ export default function Navbar({ active, setActive, lowCount, pendingOrders, onL
 
         {/* Owner Profile & Logout */}
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <div style={{
+          <div
+            title={user?.name ? `${user.name} (${user.role || "owner"})` : "Owner"}
+            style={{
             width: 32, height: 32, borderRadius: "50%", background: "var(--accent-color)",
             display: "flex", alignItems: "center", justifyContent: "center",
             color: "#fff", fontWeight: 700, fontSize: 13, boxShadow: "0 2px 8px var(--accent-glow-shadow)"
           }}>
-            O
+            {userInitial}
           </div>
           {onLogout && (
             <button

@@ -188,8 +188,8 @@ export default function Inventory({ settings }) {
   const f = (k, v) => setForm(p => ({ ...p, [k]: v }));
 
   return (
-    <div style={{ padding: 32, overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>
+    <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, flexWrap: "wrap", gap: 14 }}>
         <div>
           <h1 style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>Stock & Inventory</h1>
           <p style={{ color: "#5A5E68", fontSize: 14 }}>Track raw materials, batch numbers, and stock levels</p>
@@ -253,6 +253,7 @@ export default function Inventory({ settings }) {
             No items found. {items.length === 0 && "Add your first item to get started!"}
           </div>
         ) : (
+          <div className="responsive-table-wrap">
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead>
               <tr style={{ background: "var(--bg-input)" }}>
@@ -303,6 +304,7 @@ export default function Inventory({ settings }) {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
