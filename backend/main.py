@@ -74,11 +74,11 @@ try:
             nav_layout="top",
         ))
         _startup_db.commit()
-        if engine.dialect.name == "postgresql":
-            _startup_db.execute(text(
-                "SELECT setval(pg_get_serial_sequence('cafes', 'id'), COALESCE((SELECT MAX(id) FROM cafes), 1))"
-            ))
-            _startup_db.commit()
+    if engine.dialect.name == "postgresql":
+        _startup_db.execute(text(
+            "SELECT setval(pg_get_serial_sequence('cafes', 'id'), COALESCE((SELECT MAX(id) FROM cafes), 1))"
+        ))
+        _startup_db.commit()
     items.cleanup_numeric_units(_startup_db)
 
     # Ensure each registered user with credentials owns a separate Cafe workspace

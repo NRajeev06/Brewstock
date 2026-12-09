@@ -89,33 +89,13 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=409, detail="An account with this email or username already exists")
 
-    existing_users_count = (
-        db.query(models.User)
-        .filter(models.User.email.isnot(None), models.User.password_hash.isnot(None))
-        .count()
+    cafe = models.Cafe(
+        name=(payload.cafe_name or "").strip() or f"{name}'s Cafe",
+        currency_symbol="₹",
+        admin_password=os.getenv("OWNER_PASSWORD", "admin123"),
     )
-
-    if existing_users_count == 0:
-        cafe = db.query(models.Cafe).filter(models.Cafe.id == 1).first()
-        if not cafe:
-            cafe = models.Cafe(
-                id=1,
-                name=(payload.cafe_name or "").strip() or "BrewStock Cafe",
-                currency_symbol="₹",
-                admin_password=os.getenv("OWNER_PASSWORD", "admin123"),
-            )
-            db.add(cafe)
-            db.flush()
-        elif (payload.cafe_name or "").strip():
-            cafe.name = payload.cafe_name.strip()
-    else:
-        cafe = models.Cafe(
-            name=(payload.cafe_name or "").strip() or f"{name}'s Cafe",
-            currency_symbol="₹",
-            admin_password=os.getenv("OWNER_PASSWORD", "admin123"),
-        )
-        db.add(cafe)
-        db.flush()
+    db.add(cafe)
+    db.flush()
 
     user = models.User(
         cafe_id=cafe.id,

@@ -372,7 +372,7 @@ def check_payment_status(order_id: int, db: Session = Depends(get_db), owner: di
             order.paid_at = datetime.utcnow()
             
             if order.status == "completed" and order.table_id:
-                table = db.query(models.Table).filter(models.Table.id == order.table_id).first()
+                table = db.query(models.Table).filter(models.Table.id == order.table_id, models.Table.cafe_id == cafe_id).first()
                 if table:
                     table.status = "available"
             db.commit()
@@ -414,7 +414,7 @@ def trigger_card_terminal(order_id: int, db: Session = Depends(get_db), owner: d
             order.paid_at = datetime.utcnow()
             
             if order.status == "completed" and order.table_id:
-                table = db.query(models.Table).filter(models.Table.id == order.table_id).first()
+                table = db.query(models.Table).filter(models.Table.id == order.table_id, models.Table.cafe_id == cafe_id).first()
                 if table:
                     table.status = "available"
             db.commit()
