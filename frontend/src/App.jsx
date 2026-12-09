@@ -1,20 +1,21 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { Toaster, toast } from "react-hot-toast";
 import Navbar from "./components/Navbar";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./pages/Dashboard";
-import Inventory from "./pages/Inventory";
-import StockLog from "./pages/StockLog";
-import Suppliers from "./pages/Suppliers";
-import Reports from "./pages/Reports";
-import MenuManagement from "./pages/MenuManagement";
-import Orders from "./pages/Orders";
-import Tables from "./pages/Tables";
-import POS from "./pages/POS";
-import Revenue from "./pages/Revenue";
-import Customers from "./pages/Customers";
-import CustomerMenu from "./pages/CustomerMenu";
-import { getDashboard, getOrders, getAuthStatus, registerUser, loginAdmin, verifyToken, getSettings, updateSettings, changePassword, testSwipeConnection } from "./api";
+import { getDashboard, getOrders, getAuthStatus, registerUser, loginAdmin, verifyToken, getSettings, updateSettings, changePassword, testSwipeConnection, clearApiCache } from "./api";
+
+const Inventory = lazy(() => import("./pages/Inventory"));
+const StockLog = lazy(() => import("./pages/StockLog"));
+const Suppliers = lazy(() => import("./pages/Suppliers"));
+const Reports = lazy(() => import("./pages/Reports"));
+const MenuManagement = lazy(() => import("./pages/MenuManagement"));
+const Orders = lazy(() => import("./pages/Orders"));
+const Tables = lazy(() => import("./pages/Tables"));
+const POS = lazy(() => import("./pages/POS"));
+const Revenue = lazy(() => import("./pages/Revenue"));
+const Customers = lazy(() => import("./pages/Customers"));
+const CustomerMenu = lazy(() => import("./pages/CustomerMenu"));
 
 const PAGE_TITLES = {
   dashboard: "Dashboard",
@@ -910,6 +911,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    clearApiCache();
     localStorage.removeItem("admin-token");
     localStorage.removeItem("admin-user");
     setToken("");
@@ -930,6 +932,7 @@ export default function App() {
 
   useEffect(() => {
     const onUnauthorized = () => {
+      clearApiCache();
       localStorage.removeItem("admin-token");
       localStorage.removeItem("admin-user");
       setToken("");
@@ -949,6 +952,7 @@ export default function App() {
           }
         })
         .catch(() => {
+          clearApiCache();
           localStorage.removeItem("admin-token");
           localStorage.removeItem("admin-user");
           setToken("");
@@ -965,18 +969,36 @@ export default function App() {
 
   useEffect(() => {
     if (!token || isCustomerMenu) return;
-    loadCounts();
-  }, [page, token, isCustomerMenu]);
-
-  useEffect(() => {
-    if (!token || isCustomerMenu) return;
     loadSettings();
-    const interval = setInterval(loadCounts, 15000);
-    return () => clearInterval(interval);
+    loadCounts();
+
+    const onDataChanged = () => loadCounts();
+    window.addEventListener("brewstock:data-changed", onDataChanged);
+    const interval = setInterval(loadCounts, 20000);
+
+    // Preload lazy route chunks in idle time so tab switching is instant
+    const prefetchTimer = setTimeout(() => {
+      import("./pages/Orders");
+      import("./pages/POS");
+      import("./pages/Inventory");
+      import("./pages/MenuManagement");
+      import("./pages/Tables");
+      import("./pages/Revenue");
+    }, 600);
+
+    return () => {
+      window.removeEventListener("brewstock:data-changed", onDataChanged);
+      clearInterval(interval);
+      clearTimeout(prefetchTimer);
+    };
   }, [token, isCustomerMenu]);
 
   if (isCustomerMenu) {
-    return <CustomerMenu settings={settings} />;
+    return (
+      <Suspense fallback={<div style={{ minHeight: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-app)", color: "var(--text-secondary)" }}>Loading menu…</div>}>
+        <CustomerMenu settings={settings} />
+      </Suspense>
+    );
   }
 
   if (!token) {
@@ -1073,7 +1095,9 @@ export default function App() {
           </div>
           <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
             <div key={page} className="page-container">
-              <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />
+              <Suspense fallback={<div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-secondary)", fontSize: 14 }}>Loading…</div>}>
+                <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />
+              </Suspense>
             </div>
           </div>
         </div>
@@ -1088,7 +1112,9 @@ export default function App() {
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
         <div className="cylinder-page-frame">
           <div key={page} className="page-container">
-            <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />
+            <Suspense fallback={<div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-secondary)", fontSize: 14 }}>Loading…</div>}>
+              <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />
+            </Suspense>
           </div>
         </div>
       </div>

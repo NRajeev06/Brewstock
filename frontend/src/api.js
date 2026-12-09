@@ -4,6 +4,47 @@ export const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000")
 
 const api = axios.create({ baseURL: API_URL });
 
+const GET_CACHE_TTL_MS = 15000;
+const _getCache = new Map();
+const _inFlightGets = new Map();
+
+export function clearApiCache() {
+  _getCache.clear();
+  _inFlightGets.clear();
+}
+
+function _cacheKey(url, params = {}) {
+  const sorted = Object.keys(params || {})
+    .filter((k) => params[k] !== undefined && params[k] !== null)
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join("&");
+  return `${getCafeId()}:${url}?${sorted}`;
+}
+
+function cachedGet(url, { params = {}, ttl = GET_CACHE_TTL_MS, ...config } = {}) {
+  const key = _cacheKey(url, params);
+  const now = Date.now();
+  const cached = _getCache.get(key);
+  if (cached && now - cached.ts < ttl) {
+    return Promise.resolve(cached.data);
+  }
+  if (_inFlightGets.has(key)) {
+    return _inFlightGets.get(key);
+  }
+  const req = api
+    .get(url, { params, ...config })
+    .then((r) => {
+      _getCache.set(key, { ts: Date.now(), data: r.data });
+      return r.data;
+    })
+    .finally(() => {
+      _inFlightGets.delete(key);
+    });
+  _inFlightGets.set(key, req);
+  return req;
+}
+
 export function getCafeId() {
   try {
     const raw = localStorage.getItem("admin-user");
@@ -31,11 +72,19 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = (response?.config?.method || "get").toLowerCase();
+    if (method !== "get") {
+      clearApiCache();
+      window.dispatchEvent(new Event("brewstock:data-changed"));
+    }
+    return response;
+  },
   (error) => {
     const status = error?.response?.status;
     const url = error?.config?.url || "";
     if (status === 401 && !error?.config?.skipAuth && !url.includes("/auth/login")) {
+      clearApiCache();
       localStorage.removeItem("admin-token");
       window.dispatchEvent(new Event("auth:unauthorized"));
     }
@@ -45,7 +94,7 @@ api.interceptors.response.use(
 
 // ── Items ──────────────────────────────────────────
 export const getItems = (params = {}) =>
-  api.get("/items/", { params: { cafe_id: getCafeId(), ...params } }).then(r => r.data);
+  cachedGet("/items/", { params: { cafe_id: getCafeId(), ...params } });
 
 export const createItem = (data) =>
   api.post("/items/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
@@ -61,14 +110,14 @@ export const clearAllItems = () =>
 
 // ── Stock Log ──────────────────────────────────────
 export const getStockLog = (params = {}) =>
-  api.get("/stock/", { params: { cafe_id: getCafeId(), ...params } }).then(r => r.data);
+  cachedGet("/stock/", { params: { cafe_id: getCafeId(), ...params } });
 
 export const logStock = (data) =>
   api.post("/stock/", data).then(r => r.data);
 
 // ── Suppliers ──────────────────────────────────────
 export const getSuppliers = () =>
-  api.get("/suppliers/", { params: { cafe_id: getCafeId() } }).then(r => r.data);
+  cachedGet("/suppliers/", { params: { cafe_id: getCafeId() } });
 
 export const createSupplier = (data) =>
   api.post("/suppliers/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
@@ -78,7 +127,7 @@ export const deleteSupplier = (id) =>
 
 // ── Reports ────────────────────────────────────────
 export const getDashboard = () =>
-  api.get("/reports/dashboard", { params: { cafe_id: getCafeId() } }).then(r => r.data);
+  cachedGet("/reports/dashboard", { params: { cafe_id: getCafeId() } });
 
 export const exportCSV = async () => {
   try {
@@ -102,7 +151,7 @@ export const exportCSV = async () => {
 
 // ── Menu ──────────────────────────────────────────
 export const getMenuCategories = () =>
-  api.get("/menu/categories", { params: { cafe_id: getCafeId() } }).then(r => r.data);
+  cachedGet("/menu/categories", { params: { cafe_id: getCafeId() } });
 
 export const createMenuCategory = (data) =>
   api.post("/menu/categories", { ...data, cafe_id: getCafeId() }).then(r => r.data);
@@ -111,10 +160,10 @@ export const deleteMenuCategory = (id) =>
   api.delete(`/menu/categories/${id}`);
 
 export const getMenuItems = () =>
-  api.get("/menu/items", { params: { cafe_id: getCafeId() } }).then(r => r.data);
+  cachedGet("/menu/items", { params: { cafe_id: getCafeId() } });
 
 export const getMenuQRUrl = (cafeId = getCafeId()) =>
-  api.get(`/menu/qr/${cafeId}/url`, { skipAuth: true }).then(r => r.data);
+  cachedGet(`/menu/qr/${cafeId}/url`, { skipAuth: true, ttl: 60000 });
 
 export const createMenuItem = (data) =>
   api.post("/menu/items", { ...data, cafe_id: getCafeId() }).then(r => r.data);
@@ -126,8 +175,8 @@ export const deleteMenuItem = (id) =>
   api.delete(`/menu/items/${id}`);
 
 // ── Orders ────────────────────────────────────────
-export const getOrders = (status) =>
-  api.get("/orders/", { params: { cafe_id: getCafeId(), status } }).then(r => r.data);
+export const getOrders = (status, force = false) =>
+  cachedGet("/orders/", { params: { cafe_id: getCafeId(), status }, ttl: force ? 0 : 8000 });
 
 export const createOrder = (data) =>
   api.post("/orders/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
@@ -155,7 +204,7 @@ export const triggerCardTerminal = (id) =>
 
 // ── Tables ────────────────────────────────────────
 export const getTables = () =>
-  api.get("/tables/", { params: { cafe_id: getCafeId() } }).then(r => r.data);
+  cachedGet("/tables/", { params: { cafe_id: getCafeId() }, ttl: 10000 });
 
 export const createTable = (data) =>
   api.post("/tables/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
@@ -167,10 +216,10 @@ export const deleteTable = (id) =>
   api.delete(`/tables/${id}`);
 // ── Revenue ───────────────────────────────────────
 export const getRevenueSummary = (period) =>
-  api.get("/revenue/summary", { params: { cafe_id: getCafeId(), period } }).then(r => r.data);
+  cachedGet("/revenue/summary", { params: { cafe_id: getCafeId(), period } });
 
 export const getDailySettlement = (dateStr) =>
-  api.get("/revenue/daily-settlement", { params: { cafe_id: getCafeId(), date_str: dateStr } }).then(r => r.data);
+  cachedGet("/revenue/daily-settlement", { params: { cafe_id: getCafeId(), date_str: dateStr }, ttl: 5000 });
 
 export const previewImportInventory = (file, mapping = null) => {
   const formData = new FormData();
@@ -236,7 +285,7 @@ export const getMe = () =>
   api.get("/auth/me").then(r => r.data);
 
 export const getSettings = () =>
-  api.get("/auth/settings", { params: { cafe_id: getCafeId() } }).then(r => r.data);
+  cachedGet("/auth/settings", { params: { cafe_id: getCafeId() }, ttl: 30000 });
 
 export const updateSettings = (data) =>
   api.patch("/auth/settings", data, { params: { cafe_id: getCafeId() } }).then(r => r.data);
@@ -249,7 +298,7 @@ export const testSwipeConnection = (data) =>
 
 // ── Customers CRM & Loyalty ──────────────────────
 export const getCustomers = (query) =>
-  api.get("/customers/", { params: { cafe_id: getCafeId(), query } }).then(r => r.data);
+  cachedGet("/customers/", { params: { cafe_id: getCafeId(), query } });
 
 export const searchCustomerByPhone = (phone) =>
   api.get("/customers/search", { params: { cafe_id: getCafeId(), phone } }).then(r => r.data);

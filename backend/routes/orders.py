@@ -15,7 +15,19 @@ VALID_PAYMENT_METHODS = ["cash", "card", "upi"]
 @router.get("/", response_model=list[schemas.OrderOut])
 def get_orders(cafe_id: int = 1, status: str = None, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     cafe_id = get_owner_cafe_id(owner)
-    query = db.query(models.Order).filter(models.Order.cafe_id == cafe_id)
+    query = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.order_items)
+            .joinedload(models.OrderItem.menu_item)
+            .joinedload(models.MenuItem.category),
+            joinedload(models.Order.order_items)
+            .joinedload(models.OrderItem.menu_item)
+            .joinedload(models.MenuItem.ingredients),
+        )
+        .filter(models.Order.cafe_id == cafe_id)
+    )
     if status:
         query = query.filter(models.Order.status == status)
     return query.order_by(models.Order.created_at.desc()).all()
@@ -24,7 +36,20 @@ def get_orders(cafe_id: int = 1, status: str = None, db: Session = Depends(get_d
 @router.get("/{order_id}", response_model=schemas.OrderOut)
 def get_order(order_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     cafe_id = get_owner_cafe_id(owner)
-    order = db.query(models.Order).filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id).first()
+    order = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.order_items)
+            .joinedload(models.OrderItem.menu_item)
+            .joinedload(models.MenuItem.category),
+            joinedload(models.Order.order_items)
+            .joinedload(models.OrderItem.menu_item)
+            .joinedload(models.MenuItem.ingredients),
+        )
+        .filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id)
+        .first()
+    )
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     return order

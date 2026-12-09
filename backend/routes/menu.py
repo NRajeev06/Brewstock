@@ -52,7 +52,8 @@ def get_menu_items(
 ):
     target_cafe_id = get_owner_cafe_id(owner) if owner is not None else cafe_id
     return db.query(models.MenuItem).options(
-        joinedload(models.MenuItem.ingredients)
+        joinedload(models.MenuItem.ingredients),
+        joinedload(models.MenuItem.category),
     ).filter(
         models.MenuItem.cafe_id == target_cafe_id
     ).order_by(models.MenuItem.category_id).all()

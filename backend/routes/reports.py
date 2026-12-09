@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from database import get_db
 from security import require_owner, get_owner_cafe_id
@@ -13,7 +13,12 @@ router = APIRouter(prefix="/reports", tags=["Reports"])
 @router.get("/dashboard", response_model=schemas.DashboardStats)
 def get_dashboard(cafe_id: int = 1, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     cafe_id = get_owner_cafe_id(owner)
-    items = db.query(models.Item).filter(models.Item.cafe_id == cafe_id).all()
+    items = (
+        db.query(models.Item)
+        .options(joinedload(models.Item.category), joinedload(models.Item.supplier))
+        .filter(models.Item.cafe_id == cafe_id)
+        .all()
+    )
 
     low_stock = [i for i in items if i.stock <= i.min_stock]
     total_value = sum(i.stock * i.unit_price for i in items)
@@ -49,6 +54,7 @@ def export_csv(cafe_id: int = 1, db: Session = Depends(get_db), owner: dict = De
     cafe_id = get_owner_cafe_id(owner)
     items = (
         db.query(models.Item)
+        .options(joinedload(models.Item.category), joinedload(models.Item.supplier))
         .filter(models.Item.cafe_id == cafe_id)
         .order_by(models.Item.name)
         .all()

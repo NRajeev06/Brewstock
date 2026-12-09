@@ -33,9 +33,9 @@ export default function Orders({ settings }) {
   const [upiImage, setUpiImage] = useState("");
   const [upiType, setUpiType] = useState("p2p");
 
-  const load = () => {
-    setLoading(true);
-    getOrders(filter === "all" ? undefined : filter)
+  const load = (force = false) => {
+    if (orders.length === 0) setLoading(true);
+    getOrders(filter === "all" ? undefined : filter, force)
       .then(setOrders)
       .finally(() => setLoading(false));
   };
@@ -43,7 +43,7 @@ export default function Orders({ settings }) {
   useEffect(() => { load(); }, [filter]);
 
   useEffect(() => {
-    const interval = setInterval(load, 15000);
+    const interval = setInterval(() => load(true), 15000);
     return () => clearInterval(interval);
   }, [filter]);
 

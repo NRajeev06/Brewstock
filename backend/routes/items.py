@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from typing import Optional
 from database import get_db
@@ -28,7 +28,11 @@ def get_all_items(
     owner: dict = Depends(require_owner),
 ):
     cafe_id = get_owner_cafe_id(owner)
-    query = db.query(models.Item).filter(models.Item.cafe_id == cafe_id)
+    query = (
+        db.query(models.Item)
+        .options(joinedload(models.Item.category), joinedload(models.Item.supplier))
+        .filter(models.Item.cafe_id == cafe_id)
+    )
 
     if category_id:
         query = query.filter(models.Item.category_id == category_id)
@@ -44,7 +48,12 @@ def get_all_items(
 @router.get("/{item_id}", response_model=schemas.ItemOut)
 def get_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     cafe_id = get_owner_cafe_id(owner)
-    item = db.query(models.Item).filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id).first()
+    item = (
+        db.query(models.Item)
+        .options(joinedload(models.Item.category), joinedload(models.Item.supplier))
+        .filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id)
+        .first()
+    )
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
     return enrich_item(item)
@@ -64,7 +73,12 @@ def create_item(payload: schemas.ItemCreate, db: Session = Depends(get_db), owne
 @router.patch("/{item_id}", response_model=schemas.ItemOut)
 def update_item(item_id: int, payload: schemas.ItemUpdate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     cafe_id = get_owner_cafe_id(owner)
-    item = db.query(models.Item).filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id).first()
+    item = (
+        db.query(models.Item)
+        .options(joinedload(models.Item.category), joinedload(models.Item.supplier))
+        .filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id)
+        .first()
+    )
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
 
@@ -94,7 +108,12 @@ def clear_all_items(cafe_id: int = 1, db: Session = Depends(get_db), owner: dict
 @router.delete("/{item_id}", status_code=204)
 def delete_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     cafe_id = get_owner_cafe_id(owner)
-    item = db.query(models.Item).filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id).first()
+    item = (
+        db.query(models.Item)
+        .options(joinedload(models.Item.category), joinedload(models.Item.supplier))
+        .filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id)
+        .first()
+    )
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
     db.delete(item)

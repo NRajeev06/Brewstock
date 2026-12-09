@@ -13,14 +13,17 @@ export default function Customers({ settings }) {
 
   const currencySymbol = settings?.currency_symbol || "₹";
 
-  const load = () => {
-    setLoading(true);
-    getCustomers(search)
+  const load = (q = search) => {
+    if (customers.length === 0) setLoading(true);
+    getCustomers(q)
       .then(setCustomers)
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, [search]);
+  useEffect(() => {
+    const timer = setTimeout(() => load(search), search ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const handleSave = async (e) => {
     e.preventDefault();

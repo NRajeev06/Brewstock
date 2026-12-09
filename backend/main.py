@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 import os, models
 from sqlalchemy import inspect, text
 from database import engine, SessionLocal
@@ -39,6 +40,25 @@ if engine.dialect.name == "sqlite":
                 pass
 
 models.Base.metadata.create_all(bind=engine)
+
+# Create performance indexes for multi-tenant queries
+with engine.connect() as conn:
+    for idx_sql in [
+        "CREATE INDEX IF NOT EXISTS ix_items_cafe_id ON items (cafe_id)",
+        "CREATE INDEX IF NOT EXISTS ix_orders_cafe_created ON orders (cafe_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS ix_orders_cafe_status ON orders (cafe_id, status)",
+        "CREATE INDEX IF NOT EXISTS ix_menu_items_cafe_id ON menu_items (cafe_id)",
+        "CREATE INDEX IF NOT EXISTS ix_menu_categories_cafe_id ON menu_categories (cafe_id)",
+        "CREATE INDEX IF NOT EXISTS ix_tables_cafe_id ON tables (cafe_id)",
+        "CREATE INDEX IF NOT EXISTS ix_suppliers_cafe_id ON suppliers (cafe_id)",
+        "CREATE INDEX IF NOT EXISTS ix_customers_cafe_id ON customers (cafe_id)",
+        "CREATE INDEX IF NOT EXISTS ix_stock_log_item_id ON stock_log (item_id)",
+    ]:
+        try:
+            conn.execute(text(idx_sql))
+            conn.commit()
+        except Exception:
+            conn.rollback()
 
 # Ensure new User credential columns exist on existing SQLite or Postgres tables
 _inspector = inspect(engine)
@@ -132,6 +152,7 @@ _cors_origins = [
     if clean and clean != "*"
 ]
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
