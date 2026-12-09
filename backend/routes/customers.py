@@ -2,13 +2,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from database import get_db
+from security import require_owner, get_owner_cafe_id
 import models, schemas
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
 
 
 @router.get("/", response_model=list[schemas.CustomerOut])
-def get_customers(cafe_id: int, query: str = None, db: Session = Depends(get_db)):
+def get_customers(cafe_id: int = 1, query: str = None, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
     q = db.query(models.Customer).filter(models.Customer.cafe_id == cafe_id)
     if query:
         search = f"%{query}%"
@@ -17,7 +19,8 @@ def get_customers(cafe_id: int, query: str = None, db: Session = Depends(get_db)
 
 
 @router.get("/search", response_model=schemas.CustomerOut)
-def search_customer(cafe_id: int, phone: str = Query(...), db: Session = Depends(get_db)):
+def search_customer(cafe_id: int = 1, phone: str = Query(...), db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
     customer = db.query(models.Customer).filter(
         models.Customer.cafe_id == cafe_id,
         models.Customer.phone == phone.strip()
@@ -28,9 +31,10 @@ def search_customer(cafe_id: int, phone: str = Query(...), db: Session = Depends
 
 
 @router.post("/", response_model=schemas.CustomerOut, status_code=201)
-def create_customer(payload: schemas.CustomerCreate, db: Session = Depends(get_db)):
+def create_customer(payload: schemas.CustomerCreate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
     existing = db.query(models.Customer).filter(
-        models.Customer.cafe_id == payload.cafe_id,
+        models.Customer.cafe_id == cafe_id,
         models.Customer.phone == payload.phone.strip()
     ).first()
 
@@ -43,7 +47,7 @@ def create_customer(payload: schemas.CustomerCreate, db: Session = Depends(get_d
         return existing
 
     new_cust = models.Customer(
-        cafe_id=payload.cafe_id,
+        cafe_id=cafe_id,
         name=payload.name.strip(),
         phone=payload.phone.strip(),
         email=payload.email.strip() if payload.email else None,
@@ -58,8 +62,9 @@ def create_customer(payload: schemas.CustomerCreate, db: Session = Depends(get_d
 
 
 @router.get("/{customer_id}", response_model=schemas.CustomerOut)
-def get_customer(customer_id: int, db: Session = Depends(get_db)):
-    cust = db.query(models.Customer).filter(models.Customer.id == customer_id).first()
+def get_customer(customer_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    cust = db.query(models.Customer).filter(models.Customer.id == customer_id, models.Customer.cafe_id == cafe_id).first()
     if not cust:
         raise HTTPException(status_code=404, detail="Customer not found")
     return cust

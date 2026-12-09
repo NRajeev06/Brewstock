@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy.orm import Session, joinedload
 from database import get_db
-from security import require_owner
+from security import require_owner, get_owner_cafe_id
 import os, models, schemas, qrcode, io
 
 router = APIRouter(prefix="/menu", tags=["Menu"])
@@ -17,8 +17,10 @@ def get_categories(cafe_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/categories", response_model=schemas.MenuCategoryOut, status_code=201)
-def create_category(payload: schemas.MenuCategoryCreate, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
-    cat = models.MenuCategory(**payload.model_dump())
+def create_category(payload: schemas.MenuCategoryCreate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    data = payload.model_dump()
+    data["cafe_id"] = get_owner_cafe_id(owner)
+    cat = models.MenuCategory(**data)
     db.add(cat)
     db.commit()
     db.refresh(cat)
@@ -26,8 +28,9 @@ def create_category(payload: schemas.MenuCategoryCreate, db: Session = Depends(g
 
 
 @router.delete("/categories/{cat_id}", status_code=204)
-def delete_category(cat_id: int, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
-    cat = db.query(models.MenuCategory).filter(models.MenuCategory.id == cat_id).first()
+def delete_category(cat_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    cat = db.query(models.MenuCategory).filter(models.MenuCategory.id == cat_id, models.MenuCategory.cafe_id == cafe_id).first()
     if not cat:
         raise HTTPException(status_code=404, detail="Category not found")
     db.delete(cat)
@@ -45,17 +48,19 @@ def get_menu_items(cafe_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/items/{item_id}", response_model=schemas.MenuItemOut)
-def get_menu_item(item_id: int, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
-    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id).first()
+def get_menu_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id, models.MenuItem.cafe_id == cafe_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Menu item not found")
     return item
 
 
 @router.post("/items", response_model=schemas.MenuItemOut, status_code=201)
-def create_menu_item(payload: schemas.MenuItemCreate, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
+def create_menu_item(payload: schemas.MenuItemCreate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     ingredients = payload.ingredients
     item_data = payload.model_dump(exclude={"ingredients"})
+    item_data["cafe_id"] = get_owner_cafe_id(owner)
     item = models.MenuItem(**item_data)
     db.add(item)
     db.flush()
@@ -73,8 +78,9 @@ def create_menu_item(payload: schemas.MenuItemCreate, db: Session = Depends(get_
 
 
 @router.patch("/items/{item_id}", response_model=schemas.MenuItemOut)
-def update_menu_item(item_id: int, payload: schemas.MenuItemUpdate, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
-    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id).first()
+def update_menu_item(item_id: int, payload: schemas.MenuItemUpdate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id, models.MenuItem.cafe_id == cafe_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Menu item not found")
 
@@ -99,8 +105,9 @@ def update_menu_item(item_id: int, payload: schemas.MenuItemUpdate, db: Session 
 
 
 @router.delete("/items/{item_id}", status_code=204)
-def delete_menu_item(item_id: int, db: Session = Depends(get_db), _: dict = Depends(require_owner)):
-    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id).first()
+def delete_menu_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    item = db.query(models.MenuItem).filter(models.MenuItem.id == item_id, models.MenuItem.cafe_id == cafe_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Menu item not found")
     db.delete(item)

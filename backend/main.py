@@ -80,6 +80,40 @@ try:
             ))
             _startup_db.commit()
     items.cleanup_numeric_units(_startup_db)
+
+    # Ensure each registered user with credentials owns a separate Cafe workspace
+    _registered_users = (
+        _startup_db.query(models.User)
+        .filter(models.User.email.isnot(None), models.User.password_hash.isnot(None))
+        .order_by(models.User.id.asc())
+        .all()
+    )
+    _seen_cafe_ids: set[int] = set()
+    _reassigned = False
+    for _u in _registered_users:
+        if _u.cafe_id in _seen_cafe_ids:
+            _new_cafe = models.Cafe(
+                name=f"{_u.name}'s Cafe",
+                currency_symbol="₹",
+                admin_password=os.getenv("OWNER_PASSWORD", "admin123"),
+                upi_id="merchant@upi",
+                swipe_terminal_ip="192.168.1.100",
+                swipe_terminal_port=8080,
+                swipe_terminal_type="simulated",
+                upi_integration_type="p2p",
+                theme="dark",
+                nav_layout="top",
+            )
+            _startup_db.add(_new_cafe)
+            _startup_db.flush()
+            _u.cafe_id = _new_cafe.id
+            _u.role = "owner"
+            _seen_cafe_ids.add(_new_cafe.id)
+            _reassigned = True
+        else:
+            _seen_cafe_ids.add(_u.cafe_id)
+    if _reassigned:
+        _startup_db.commit()
 finally:
     _startup_db.close()
 

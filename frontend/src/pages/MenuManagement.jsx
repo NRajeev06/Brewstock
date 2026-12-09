@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  API_URL, getMenuItems, getMenuCategories, getMenuQRUrl, createMenuItem, updateMenuItem,
+  API_URL, getCafeId, getMenuItems, getMenuCategories, getMenuQRUrl, createMenuItem, updateMenuItem,
   deleteMenuItem, createMenuCategory, getItems
 } from "../api";
 import Modal, { Field, Input, Select, ModalButtons } from "../components/Modal";
@@ -24,8 +24,9 @@ export default function MenuManagement({ settings }) {
   const [saving, setSaving] = useState(false);
   const [catModal, setCatModal] = useState(false);
   const [catForm, setCatForm] = useState({ name: "", icon: "☕" });
+  const cafeId = getCafeId();
   const [qrModal, setQrModal] = useState(false);
-  const [qrUrl, setQrUrl] = useState(`${window.location.origin}/menu/1`);
+  const [qrUrl, setQrUrl] = useState(`${window.location.origin}/menu/${cafeId}`);
 
   const load = async () => {
     const [menuItems, cats, inv] = await Promise.all([
@@ -38,10 +39,10 @@ export default function MenuManagement({ settings }) {
 
   useEffect(() => {
     load();
-    getMenuQRUrl(1).then(res => {
+    getMenuQRUrl(cafeId).then(res => {
       if (res?.url) setQrUrl(res.url);
     }).catch(() => {});
-  }, []);
+  }, [cafeId]);
 
   const filtered = activeCategory === "all"
     ? items
@@ -389,7 +390,7 @@ export default function MenuManagement({ settings }) {
         <Modal title="📱 Table QR Code" onClose={() => setQrModal(false)} width={400}>
           <div style={{ textAlign: "center", padding: "20px 0" }}>
             <div style={{ background: "#fff", display: "inline-block", padding: 12, borderRadius: 12 }}>
-              <img src={`${API_URL}/menu/qr/1`} alt="QR Code" style={{ width: 250, height: 250, display: "block" }} />
+              <img src={`${API_URL}/menu/qr/${cafeId}`} alt="QR Code" style={{ width: 250, height: 250, display: "block" }} />
             </div>
             <div style={{ marginTop: 16, fontSize: 13, color: "var(--text-secondary)" }}>
               Customers scan this to view your menu and place orders
@@ -397,7 +398,7 @@ export default function MenuManagement({ settings }) {
             <div style={{ marginTop: 8, fontSize: 12, color: "#5A5E68", background: "var(--bg-input)", border: "1px solid var(--border-color)", padding: "8px 12px", borderRadius: 8 }}>
               {qrUrl}
             </div>
-            <button onClick={() => window.open(`${API_URL}/menu/qr/1`)} style={{
+            <button onClick={() => window.open(`${API_URL}/menu/qr/${cafeId}`)} style={{
               marginTop: 16, background: "var(--accent-color)", color: "#fff", border: "none",
               padding: "10px 24px", borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: "pointer"
             }}>⬇ Download QR Code</button>

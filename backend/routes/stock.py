@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import Optional
 from database import get_db
+from security import require_owner, get_owner_cafe_id
 import models, schemas
 
 router = APIRouter(prefix="/stock", tags=["Stock Log"])
@@ -11,12 +12,14 @@ VALID_TYPES = {"received", "used", "waste", "adjustment"}
 
 @router.get("/", response_model=list[schemas.StockLogOut])
 def get_stock_logs(
-    cafe_id: int,
+    cafe_id: int = 1,
     item_id: Optional[int] = None,
     log_type: Optional[str] = None,
     limit: int = 50,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    owner: dict = Depends(require_owner),
 ):
+    cafe_id = get_owner_cafe_id(owner)
     query = (
         db.query(models.StockLog)
         .join(models.Item)
@@ -32,11 +35,12 @@ def get_stock_logs(
 
 
 @router.post("/", response_model=schemas.StockLogOut, status_code=201)
-def log_stock_change(payload: schemas.StockLogCreate, db: Session = Depends(get_db)):
+def log_stock_change(payload: schemas.StockLogCreate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     if payload.type not in VALID_TYPES:
         raise HTTPException(status_code=400, detail=f"type must be one of {VALID_TYPES}")
 
-    item = db.query(models.Item).filter(models.Item.id == payload.item_id).first()
+    cafe_id = get_owner_cafe_id(owner)
+    item = db.query(models.Item).filter(models.Item.id == payload.item_id, models.Item.cafe_id == cafe_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
 

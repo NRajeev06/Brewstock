@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db
+from security import require_owner, get_owner_cafe_id
 import models, schemas
 
 router = APIRouter(prefix="/tables", tags=["Tables"])
@@ -9,15 +10,18 @@ VALID_STATUSES = ["available", "occupied", "reserved"]
 
 
 @router.get("/", response_model=list[schemas.TableOut])
-def get_tables(cafe_id: int, db: Session = Depends(get_db)):
+def get_tables(cafe_id: int = 1, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
     return db.query(models.Table).filter(
         models.Table.cafe_id == cafe_id
     ).order_by(models.Table.name).all()
 
 
 @router.post("/", response_model=schemas.TableOut, status_code=201)
-def create_table(payload: schemas.TableCreate, db: Session = Depends(get_db)):
-    table = models.Table(**payload.model_dump())
+def create_table(payload: schemas.TableCreate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    data = payload.model_dump()
+    data["cafe_id"] = get_owner_cafe_id(owner)
+    table = models.Table(**data)
     db.add(table)
     db.commit()
     db.refresh(table)
@@ -25,8 +29,9 @@ def create_table(payload: schemas.TableCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/{table_id}", response_model=schemas.TableOut)
-def update_table(table_id: int, payload: schemas.TableUpdate, db: Session = Depends(get_db)):
-    table = db.query(models.Table).filter(models.Table.id == table_id).first()
+def update_table(table_id: int, payload: schemas.TableUpdate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    table = db.query(models.Table).filter(models.Table.id == table_id, models.Table.cafe_id == cafe_id).first()
     if not table:
         raise HTTPException(status_code=404, detail="Table not found")
 
@@ -43,8 +48,9 @@ def update_table(table_id: int, payload: schemas.TableUpdate, db: Session = Depe
 
 
 @router.delete("/{table_id}", status_code=204)
-def delete_table(table_id: int, db: Session = Depends(get_db)):
-    table = db.query(models.Table).filter(models.Table.id == table_id).first()
+def delete_table(table_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    table = db.query(models.Table).filter(models.Table.id == table_id, models.Table.cafe_id == cafe_id).first()
     if not table:
         raise HTTPException(status_code=404, detail="Table not found")
     db.delete(table)

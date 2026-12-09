@@ -914,6 +914,10 @@ export default function App() {
     localStorage.removeItem("admin-user");
     setToken("");
     setUser(null);
+    setPage("dashboard");
+    setLowCount(0);
+    setPendingOrders(0);
+    setSettings({ name: "BrewStock", currency_symbol: "₹", theme: "dark" });
     toast.success("Logged out successfully");
   };
 

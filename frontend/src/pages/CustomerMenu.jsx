@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { API_URL, createPublicOrder } from "../api";
 
-const CAFE_ID = 1;
+const match = window.location.pathname.match(/^\/menu\/(\d+)/);
+const CAFE_ID = match ? parseInt(match[1], 10) : 1;
 const GST_RATE = 0.05;
 
 export default function CustomerMenu({ settings: propSettings }) {
@@ -69,7 +70,7 @@ export default function CustomerMenu({ settings: propSettings }) {
           unit_price: c.price,
           subtotal: parseFloat((c.price * c.qty).toFixed(2))
         }))
-      });
+      }, CAFE_ID);
       setOrderId(res.id);
       setOrderPlaced(true);
       setCart([]);

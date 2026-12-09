@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from database import get_db
+from security import require_owner, get_owner_cafe_id
 from datetime import datetime, timedelta
 import models
 
@@ -23,7 +24,8 @@ def get_date_range(period: str):
 
 
 @router.get("/summary")
-def get_revenue_summary(cafe_id: int, period: str = "today", db: Session = Depends(get_db)):
+def get_revenue_summary(cafe_id: int = 1, period: str = "today", db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
     start, end = get_date_range(period)
 
     # Fetch orders in period that are paid or completed
@@ -125,7 +127,8 @@ def get_revenue_summary(cafe_id: int, period: str = "today", db: Session = Depen
 
 
 @router.get("/daily-settlement")
-def get_daily_settlement(cafe_id: int, date_str: str = None, db: Session = Depends(get_db)):
+def get_daily_settlement(cafe_id: int = 1, date_str: str = None, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
     now = datetime.utcnow()
     if date_str:
         try:
@@ -189,4 +192,4 @@ def get_daily_settlement(cafe_id: int, date_str: str = None, db: Session = Depen
         "first_order_time": first_order_time,
         "last_order_time": last_order_time,
         "top_items": top_items,
-    }
+    }

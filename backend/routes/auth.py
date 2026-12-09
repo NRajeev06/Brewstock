@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from security import (
     bearer_scheme, create_access_token, verify_access_token,
-    require_owner, hash_password, verify_password
+    require_owner, hash_password, verify_password, get_owner_cafe_id
 )
 from typing import Optional
 import hmac
@@ -89,32 +89,40 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=409, detail="An account with this email or username already exists")
 
-    cafe = db.query(models.Cafe).filter(models.Cafe.id == 1).first()
-    if not cafe:
+    existing_users_count = (
+        db.query(models.User)
+        .filter(models.User.email.isnot(None), models.User.password_hash.isnot(None))
+        .count()
+    )
+
+    if existing_users_count == 0:
+        cafe = db.query(models.Cafe).filter(models.Cafe.id == 1).first()
+        if not cafe:
+            cafe = models.Cafe(
+                id=1,
+                name=(payload.cafe_name or "").strip() or "BrewStock Cafe",
+                currency_symbol="₹",
+                admin_password=os.getenv("OWNER_PASSWORD", "admin123"),
+            )
+            db.add(cafe)
+            db.flush()
+        elif (payload.cafe_name or "").strip():
+            cafe.name = payload.cafe_name.strip()
+    else:
         cafe = models.Cafe(
-            id=1,
-            name=(payload.cafe_name or "").strip() or "BrewStock Cafe",
+            name=(payload.cafe_name or "").strip() or f"{name}'s Cafe",
             currency_symbol="₹",
             admin_password=os.getenv("OWNER_PASSWORD", "admin123"),
         )
         db.add(cafe)
         db.flush()
 
-    existing_users_count = (
-        db.query(models.User)
-        .filter(models.User.email.isnot(None), models.User.password_hash.isnot(None))
-        .count()
-    )
-    role = "owner" if existing_users_count == 0 else "staff"
-    if existing_users_count == 0 and (payload.cafe_name or "").strip():
-        cafe.name = payload.cafe_name.strip()
-
     user = models.User(
         cafe_id=cafe.id,
         name=name,
         email=identifier,
         password_hash=hash_password(password),
-        role=role,
+        role="owner",
     )
     db.add(user)
     db.commit()
@@ -125,6 +133,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         user_id=user.id,
         name=user.name,
         role=user.role,
+        cafe_id=user.cafe_id,
     )
     return {
         "authenticated": True,
@@ -135,6 +144,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             "name": user.name,
             "email": user.email,
             "role": user.role,
+            "cafe_id": user.cafe_id,
         },
     }
 
@@ -155,6 +165,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
                 user_id=user.id,
                 name=user.name,
                 role=user.role or "owner",
+                cafe_id=user.cafe_id or 1,
             )
             return {
                 "authenticated": True,
@@ -165,6 +176,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
                     "name": user.name,
                     "email": user.email,
                     "role": user.role or "owner",
+                    "cafe_id": user.cafe_id or 1,
                 },
             }
         raise HTTPException(
@@ -175,7 +187,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     # Backwards-compatible owner password login when no identifier is supplied
     expected_password = _get_expected_owner_password(db)
     if hmac.compare_digest(payload.password, expected_password):
-        token = create_access_token(subject="owner", name="Owner", role="owner")
+        token = create_access_token(subject="owner", name="Owner", role="owner", cafe_id=1)
         return {
             "authenticated": True,
             "token": token,
@@ -185,6 +197,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
                 "name": "Owner",
                 "email": "owner",
                 "role": "owner",
+                "cafe_id": 1,
             },
         }
     raise HTTPException(
@@ -207,6 +220,7 @@ def verify_token(
             "name": payload.get("name") or "Owner",
             "email": payload.get("sub") or "owner",
             "role": payload.get("role") or "owner",
+            "cafe_id": payload.get("cafe_id") or 1,
         },
     }
 
@@ -218,6 +232,7 @@ def get_me(current_user: dict = Depends(require_owner)):
         "name": current_user.get("name") or "Owner",
         "email": current_user.get("sub") or "owner",
         "role": current_user.get("role") or "owner",
+        "cafe_id": current_user.get("cafe_id") or 1,
     }
 
 
@@ -225,12 +240,14 @@ def get_me(current_user: dict = Depends(require_owner)):
 def get_settings(
     cafe_id: int = 1,
     db: Session = Depends(get_db),
-    _: dict = Depends(require_owner),
+    owner: dict = Depends(require_owner),
 ):
+    cafe_id = get_owner_cafe_id(owner)
     cafe = db.query(models.Cafe).filter(models.Cafe.id == cafe_id).first()
     if not cafe:
         # Create a default cafe if it doesn't exist
         cafe = models.Cafe(
+            id=cafe_id,
             name="BrewStock Cafe",
             currency_symbol="₹",
             admin_password="admin123",
@@ -245,6 +262,7 @@ def get_settings(
         db.refresh(cafe)
         
     return {
+        "id": cafe.id,
         "name": cafe.name,
         "currency_symbol": cafe.currency_symbol or "₹",
         "upi_id": cafe.upi_id or "merchant@upi",
@@ -264,8 +282,9 @@ def update_settings(
     payload: SettingsUpdate,
     cafe_id: int = 1,
     db: Session = Depends(get_db),
-    _: dict = Depends(require_owner),
+    owner: dict = Depends(require_owner),
 ):
+    cafe_id = get_owner_cafe_id(owner)
     cafe = db.query(models.Cafe).filter(models.Cafe.id == cafe_id).first()
     if not cafe:
         raise HTTPException(status_code=404, detail="Cafe not found")

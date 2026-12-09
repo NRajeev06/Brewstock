@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import Optional
 from database import get_db
+from security import require_owner, get_owner_cafe_id
 import models, schemas
 import csv
 import io
@@ -20,11 +21,13 @@ def enrich_item(item: models.Item) -> schemas.ItemOut:
 
 @router.get("/", response_model=list[schemas.ItemOut])
 def get_all_items(
-    cafe_id: int,
+    cafe_id: int = 1,
     category_id: Optional[int] = None,
     low_stock_only: bool = False,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    owner: dict = Depends(require_owner),
 ):
+    cafe_id = get_owner_cafe_id(owner)
     query = db.query(models.Item).filter(models.Item.cafe_id == cafe_id)
 
     if category_id:
@@ -39,16 +42,19 @@ def get_all_items(
 
 
 @router.get("/{item_id}", response_model=schemas.ItemOut)
-def get_item(item_id: int, db: Session = Depends(get_db)):
-    item = db.query(models.Item).filter(models.Item.id == item_id).first()
+def get_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    item = db.query(models.Item).filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
     return enrich_item(item)
 
 
 @router.post("/", response_model=schemas.ItemOut, status_code=201)
-def create_item(payload: schemas.ItemCreate, db: Session = Depends(get_db)):
-    item = models.Item(**payload.model_dump())
+def create_item(payload: schemas.ItemCreate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    data = payload.model_dump()
+    data["cafe_id"] = get_owner_cafe_id(owner)
+    item = models.Item(**data)
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -56,8 +62,9 @@ def create_item(payload: schemas.ItemCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/{item_id}", response_model=schemas.ItemOut)
-def update_item(item_id: int, payload: schemas.ItemUpdate, db: Session = Depends(get_db)):
-    item = db.query(models.Item).filter(models.Item.id == item_id).first()
+def update_item(item_id: int, payload: schemas.ItemUpdate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    item = db.query(models.Item).filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
 
@@ -70,7 +77,8 @@ def update_item(item_id: int, payload: schemas.ItemUpdate, db: Session = Depends
 
 
 @router.delete("/clear-all", status_code=200)
-def clear_all_items(cafe_id: int, db: Session = Depends(get_db)):
+def clear_all_items(cafe_id: int = 1, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
     items = db.query(models.Item).filter(models.Item.cafe_id == cafe_id).all()
     if not items:
         return {"message": "No inventory items to delete", "deleted": 0}
@@ -84,8 +92,9 @@ def clear_all_items(cafe_id: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/{item_id}", status_code=204)
-def delete_item(item_id: int, db: Session = Depends(get_db)):
-    item = db.query(models.Item).filter(models.Item.id == item_id).first()
+def delete_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    cafe_id = get_owner_cafe_id(owner)
+    item = db.query(models.Item).filter(models.Item.id == item_id, models.Item.cafe_id == cafe_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
     db.delete(item)
@@ -711,11 +720,13 @@ def cleanup_numeric_units(db: Session) -> int:
 
 @router.post("/import/preview", status_code=200)
 def preview_import_items(
-    cafe_id: int,
+    cafe_id: int = 1,
     file: UploadFile = File(...),
     mapping: Optional[str] = Form(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    owner: dict = Depends(require_owner),
 ):
+    cafe_id = get_owner_cafe_id(owner)
     try:
         contents = file.file.read()
         rows = parse_uploaded_table(contents, file.filename or "")
@@ -787,11 +798,13 @@ def preview_import_items(
 
 @router.post("/import", status_code=200)
 def import_items(
-    cafe_id: int,
+    cafe_id: int = 1,
     file: UploadFile = File(...),
     mapping: Optional[str] = Form(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    owner: dict = Depends(require_owner),
 ):
+    cafe_id = get_owner_cafe_id(owner)
     try:
         contents = file.file.read()
         rows = parse_uploaded_table(contents, file.filename or "")

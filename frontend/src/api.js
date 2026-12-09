@@ -4,7 +4,20 @@ export const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000")
 
 const api = axios.create({ baseURL: API_URL });
 
-const CAFE_ID = 1;
+export function getCafeId() {
+  try {
+    const raw = localStorage.getItem("admin-user");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.cafe_id) {
+        return Number(parsed.cafe_id);
+      }
+    }
+  } catch {
+    // ignore invalid localStorage data
+  }
+  return 1;
+}
 
 api.interceptors.request.use((config) => {
   if (!config.skipAuth) {
@@ -32,10 +45,10 @@ api.interceptors.response.use(
 
 // ── Items ──────────────────────────────────────────
 export const getItems = (params = {}) =>
-  api.get("/items/", { params: { cafe_id: CAFE_ID, ...params } }).then(r => r.data);
+  api.get("/items/", { params: { cafe_id: getCafeId(), ...params } }).then(r => r.data);
 
 export const createItem = (data) =>
-  api.post("/items/", { ...data, cafe_id: CAFE_ID }).then(r => r.data);
+  api.post("/items/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
 
 export const updateItem = (id, data) =>
   api.patch(`/items/${id}`, data).then(r => r.data);
@@ -44,33 +57,33 @@ export const deleteItem = (id) =>
   api.delete(`/items/${id}`);
 
 export const clearAllItems = () =>
-  api.delete("/items/clear-all", { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.delete("/items/clear-all", { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
 // ── Stock Log ──────────────────────────────────────
 export const getStockLog = (params = {}) =>
-  api.get("/stock/", { params: { cafe_id: CAFE_ID, ...params } }).then(r => r.data);
+  api.get("/stock/", { params: { cafe_id: getCafeId(), ...params } }).then(r => r.data);
 
 export const logStock = (data) =>
   api.post("/stock/", data).then(r => r.data);
 
 // ── Suppliers ──────────────────────────────────────
 export const getSuppliers = () =>
-  api.get("/suppliers/", { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.get("/suppliers/", { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
 export const createSupplier = (data) =>
-  api.post("/suppliers/", { ...data, cafe_id: CAFE_ID }).then(r => r.data);
+  api.post("/suppliers/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
 
 export const deleteSupplier = (id) =>
   api.delete(`/suppliers/${id}`);
 
 // ── Reports ────────────────────────────────────────
 export const getDashboard = () =>
-  api.get("/reports/dashboard", { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.get("/reports/dashboard", { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
 export const exportCSV = async () => {
   try {
     const response = await api.get("/reports/export/csv", {
-      params: { cafe_id: CAFE_ID },
+      params: { cafe_id: getCafeId() },
       responseType: "blob",
     });
     const blob = new Blob([response.data], { type: "text/csv" });
@@ -89,22 +102,22 @@ export const exportCSV = async () => {
 
 // ── Menu ──────────────────────────────────────────
 export const getMenuCategories = () =>
-  api.get("/menu/categories", { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.get("/menu/categories", { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
 export const createMenuCategory = (data) =>
-  api.post("/menu/categories", { ...data, cafe_id: CAFE_ID }).then(r => r.data);
+  api.post("/menu/categories", { ...data, cafe_id: getCafeId() }).then(r => r.data);
 
 export const deleteMenuCategory = (id) =>
   api.delete(`/menu/categories/${id}`);
 
 export const getMenuItems = () =>
-  api.get("/menu/items", { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.get("/menu/items", { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
-export const getMenuQRUrl = (cafeId = CAFE_ID) =>
+export const getMenuQRUrl = (cafeId = getCafeId()) =>
   api.get(`/menu/qr/${cafeId}/url`, { skipAuth: true }).then(r => r.data);
 
 export const createMenuItem = (data) =>
-  api.post("/menu/items", { ...data, cafe_id: CAFE_ID }).then(r => r.data);
+  api.post("/menu/items", { ...data, cafe_id: getCafeId() }).then(r => r.data);
 
 export const updateMenuItem = (id, data) =>
   api.patch(`/menu/items/${id}`, data).then(r => r.data);
@@ -114,13 +127,13 @@ export const deleteMenuItem = (id) =>
 
 // ── Orders ────────────────────────────────────────
 export const getOrders = (status) =>
-  api.get("/orders/", { params: { cafe_id: CAFE_ID, status } }).then(r => r.data);
+  api.get("/orders/", { params: { cafe_id: getCafeId(), status } }).then(r => r.data);
 
 export const createOrder = (data) =>
-  api.post("/orders/", { ...data, cafe_id: CAFE_ID }).then(r => r.data);
+  api.post("/orders/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
 
-export const createPublicOrder = (data) =>
-  api.post("/orders/", { ...data, cafe_id: CAFE_ID }, { skipAuth: true }).then(r => r.data);
+export const createPublicOrder = (data, cafeId = getCafeId()) =>
+  api.post("/orders/", { ...data, cafe_id: cafeId }, { skipAuth: true }).then(r => r.data);
 
 export const updateOrderStatus = (id, status) =>
   api.patch(`/orders/${id}/status`, { status }).then(r => r.data);
@@ -142,10 +155,10 @@ export const triggerCardTerminal = (id) =>
 
 // ── Tables ────────────────────────────────────────
 export const getTables = () =>
-  api.get("/tables/", { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.get("/tables/", { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
 export const createTable = (data) =>
-  api.post("/tables/", { ...data, cafe_id: CAFE_ID }).then(r => r.data);
+  api.post("/tables/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
 
 export const updateTable = (id, data) =>
   api.patch(`/tables/${id}`, data).then(r => r.data);
@@ -154,10 +167,10 @@ export const deleteTable = (id) =>
   api.delete(`/tables/${id}`);
 // ── Revenue ───────────────────────────────────────
 export const getRevenueSummary = (period) =>
-  api.get("/revenue/summary", { params: { cafe_id: CAFE_ID, period } }).then(r => r.data);
+  api.get("/revenue/summary", { params: { cafe_id: getCafeId(), period } }).then(r => r.data);
 
 export const getDailySettlement = (dateStr) =>
-  api.get("/revenue/daily-settlement", { params: { cafe_id: CAFE_ID, date_str: dateStr } }).then(r => r.data);
+  api.get("/revenue/daily-settlement", { params: { cafe_id: getCafeId(), date_str: dateStr } }).then(r => r.data);
 
 export const previewImportInventory = (file, mapping = null) => {
   const formData = new FormData();
@@ -165,7 +178,7 @@ export const previewImportInventory = (file, mapping = null) => {
   if (mapping) {
     formData.append("mapping", JSON.stringify(mapping));
   }
-  return api.post(`/items/import/preview?cafe_id=${CAFE_ID}`, formData, {
+  return api.post(`/items/import/preview?cafe_id=${getCafeId()}`, formData, {
     headers: { "Content-Type": "multipart/form-data" }
   }).then(r => r.data);
 };
@@ -176,7 +189,7 @@ export const importCSV = (file, mapping = null) => {
   if (mapping) {
     formData.append("mapping", JSON.stringify(mapping));
   }
-  return api.post(`/items/import?cafe_id=${CAFE_ID}`, formData, {
+  return api.post(`/items/import?cafe_id=${getCafeId()}`, formData, {
     headers: { "Content-Type": "multipart/form-data" }
   }).then(r => r.data);
 };
@@ -223,23 +236,23 @@ export const getMe = () =>
   api.get("/auth/me").then(r => r.data);
 
 export const getSettings = () =>
-  api.get("/auth/settings", { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.get("/auth/settings", { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
 export const updateSettings = (data) =>
-  api.patch("/auth/settings", data, { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.patch("/auth/settings", data, { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
 export const changePassword = (oldPassword, newPassword) =>
-  api.post("/auth/change-password", { old_password: oldPassword, new_password: newPassword }, { params: { cafe_id: CAFE_ID } }).then(r => r.data);
+  api.post("/auth/change-password", { old_password: oldPassword, new_password: newPassword }, { params: { cafe_id: getCafeId() } }).then(r => r.data);
 
 export const testSwipeConnection = (data) =>
   api.post("/auth/test-swipe-connection", data).then(r => r.data);
 
 // ── Customers CRM & Loyalty ──────────────────────
 export const getCustomers = (query) =>
-  api.get("/customers/", { params: { cafe_id: CAFE_ID, query } }).then(r => r.data);
+  api.get("/customers/", { params: { cafe_id: getCafeId(), query } }).then(r => r.data);
 
 export const searchCustomerByPhone = (phone) =>
-  api.get("/customers/search", { params: { cafe_id: CAFE_ID, phone } }).then(r => r.data);
+  api.get("/customers/search", { params: { cafe_id: getCafeId(), phone } }).then(r => r.data);
 
 export const createCustomer = (data) =>
-  api.post("/customers/", { ...data, cafe_id: CAFE_ID }).then(r => r.data);
+  api.post("/customers/", { ...data, cafe_id: getCafeId() }).then(r => r.data);

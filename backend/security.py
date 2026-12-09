@@ -60,11 +60,18 @@ def create_access_token(
     user_id: Optional[int] = None,
     name: Optional[str] = None,
     role: str = "owner",
+    cafe_id: int = 1,
 ) -> str:
     now = int(time.time())
     exp = now + get_jwt_expire_minutes() * 60
     header = {"alg": "HS256", "typ": "JWT"}
-    payload = {"sub": subject, "role": role, "iat": now, "exp": exp}
+    payload = {
+        "sub": subject,
+        "role": role,
+        "cafe_id": int(cafe_id or 1),
+        "iat": now,
+        "exp": exp,
+    }
     if user_id is not None:
         payload["user_id"] = user_id
     if name:
@@ -138,6 +145,13 @@ def get_optional_owner(
     if not credentials or not credentials.credentials:
         return None
     return verify_access_token(credentials.credentials)
+
+
+def get_owner_cafe_id(owner: dict) -> int:
+    try:
+        return int(owner.get("cafe_id") or 1)
+    except (TypeError, ValueError):
+        return 1
 
 
 _rate_lock = threading.Lock()
