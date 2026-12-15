@@ -1004,7 +1004,7 @@ export default function App() {
   if (!token) {
     return (
       <div style={{ minHeight: "100dvh", width: "100vw", overflowY: "auto", background: "var(--bg-app)" }}>
-        <Toaster position="top-right" toastOptions={{ style: { background: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontFamily: "'DM Sans', sans-serif", fontSize: 14 } }} />
+        <Toaster position="top-right" toastOptions={{ className: "brew-toast" }} />
         <AuthScreen onLoginSuccess={(newToken, newUser) => { setToken(newToken); setUser(newUser); }} />
       </div>
     );
@@ -1034,7 +1034,7 @@ export default function App() {
   if (currentNavLayout === "sidebar") {
     return (
       <div style={{ display: "flex", height: "100dvh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
-        <Toaster position="top-right" toastOptions={{ style: { background: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontFamily: "'DM Sans', sans-serif", fontSize: 14 } }} />
+        <Toaster position="top-right" toastOptions={{ className: "brew-toast" }} />
         <div className="sidebar-desktop">
           <Sidebar active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders} onLogout={handleLogout} settings={settings} user={user} />
         </div>
@@ -1107,7 +1107,7 @@ export default function App() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100dvh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
-      <Toaster position="top-right" toastOptions={{ style: { background: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontFamily: "'DM Sans', sans-serif", fontSize: 14 } }} />
+      <Toaster position="top-right" toastOptions={{ className: "brew-toast" }} />
       <Navbar active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders} onLogout={handleLogout} settings={settings} user={user} />
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
         <div className="cylinder-page-frame">
