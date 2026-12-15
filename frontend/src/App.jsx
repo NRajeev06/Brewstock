@@ -1,7 +1,7 @@
 import { useState, useEffect, lazy, Suspense } from "react";
 import { Toaster, toast } from "react-hot-toast";
-import Navbar from "./components/Navbar";
-import Sidebar from "./components/Sidebar";
+import AppShell from "./components/AppShell";
+import { Skeleton } from "./components/UI";
 import Dashboard from "./pages/Dashboard";
 import { getDashboard, getOrders, getAuthStatus, registerUser, loginAdmin, verifyToken, getSettings, updateSettings, changePassword, testSwipeConnection, clearApiCache } from "./api";
 
@@ -16,21 +16,6 @@ const POS = lazy(() => import("./pages/POS"));
 const Revenue = lazy(() => import("./pages/Revenue"));
 const Customers = lazy(() => import("./pages/Customers"));
 const CustomerMenu = lazy(() => import("./pages/CustomerMenu"));
-
-const PAGE_TITLES = {
-  dashboard: "Dashboard",
-  inventory: "Inventory",
-  stocklog:  "Stock Log",
-  suppliers: "Suppliers",
-  reports:   "Reports",
-  menu:      "Menu Management",
-  orders:    "Orders",
-  tables:    "Tables",
-  pos:       "POS Counter",
-  customers: "CRM & Loyalty",
-  revenue:   "Revenue",
-  settings:  "Settings",
-};
 
 function Settings({ settings, onSettingsChange }) {
   const [cafeName, setCafeName] = useState(settings?.name || "");
@@ -901,7 +886,6 @@ export default function App() {
       return null;
     }
   });
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settings, setSettings] = useState({ name: "BrewStock", currency_symbol: "₹", theme: "dark" });
 
   const isCustomerMenu = window.location.pathname.startsWith("/menu/");
@@ -1026,98 +1010,15 @@ export default function App() {
   };
 
   const Page = PAGES[page] || Dashboard;
-  const currentNavLayout = settings?.nav_layout || "top";
-  const today = new Date().toLocaleDateString("en-IN", {
-    weekday: "long", year: "numeric", month: "long", day: "numeric"
-  });
-
-  if (currentNavLayout === "sidebar") {
-    return (
-      <div style={{ display: "flex", height: "100dvh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
-        <Toaster position="top-right" toastOptions={{ className: "brew-toast" }} />
-        <div className="sidebar-desktop">
-          <Sidebar active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders} onLogout={handleLogout} settings={settings} user={user} />
-        </div>
-        {sidebarOpen && (
-          <div
-            onClick={() => setSidebarOpen(false)}
-            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 240, display: "flex" }}
-          >
-            <div onClick={e => e.stopPropagation()} style={{ height: "100%" }}>
-              <Sidebar
-                active={page}
-                setActive={(id) => { setPage(id); setSidebarOpen(false); }}
-                lowCount={lowCount}
-                pendingOrders={pendingOrders}
-                onLogout={handleLogout}
-                settings={settings}
-                user={user}
-                onClose={() => setSidebarOpen(false)}
-              />
-            </div>
-          </div>
-        )}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", height: "100%", minWidth: 0 }}>
-          <div style={{
-            background: "var(--bg-card)", borderBottom: "1px solid var(--border-color)",
-            padding: "12px 18px", display: "flex", alignItems: "center",
-            justifyContent: "space-between", flexShrink: 0, gap: 10
-          }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              <button
-                className="mobile-sidebar-bar"
-                onClick={() => setSidebarOpen(true)}
-                style={{
-                  background: "var(--bg-input)", border: "1px solid var(--border-color)",
-                  color: "var(--text-primary)", borderRadius: 8, padding: "6px 10px",
-                  fontSize: 16, fontWeight: 700, alignItems: "center", justifyContent: "center"
-                }}
-              >☰</button>
-              <div>
-                <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.4px", color: "var(--text-primary)" }}>{PAGE_TITLES[page]}</div>
-                <div className="navbar-hide-mobile" style={{ fontSize: 12, color: "var(--text-secondary)" }}>{today}</div>
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-              {pendingOrders > 0 && (
-                <div onClick={() => setPage("orders")} style={{
-                  background: "rgba(249,115,22,0.12)", border: "1px solid rgba(249,115,22,0.3)", color: "var(--accent-color)",
-                  padding: "6px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer"
-                }}>🕐 {pendingOrders} pending</div>
-              )}
-              {lowCount > 0 && (
-                <div onClick={() => setPage("inventory")} style={{
-                  background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.3)", color: "#EF4444",
-                  padding: "6px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer"
-                }}>⚠ {lowCount} low</div>
-              )}
-            </div>
-          </div>
-          <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
-            <div key={page} className="page-container">
-              <Suspense fallback={<div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-secondary)", fontSize: 14 }}>Loading…</div>}>
-                <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />
-              </Suspense>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100dvh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
+    <AppShell active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders}
+      onLogout={handleLogout} settings={settings} user={user}>
       <Toaster position="top-right" toastOptions={{ className: "brew-toast" }} />
-      <Navbar active={page} setActive={setPage} lowCount={lowCount} pendingOrders={pendingOrders} onLogout={handleLogout} settings={settings} user={user} />
-      <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-        <div className="cylinder-page-frame">
-          <div key={page} className="page-container">
-            <Suspense fallback={<div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-secondary)", fontSize: 14 }}>Loading…</div>}>
-              <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />
-            </Suspense>
-          </div>
-        </div>
+      <div key={page} className="page-container">
+        <Suspense fallback={<Skeleton />}>
+          <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />
+        </Suspense>
       </div>
-    </div>
+    </AppShell>
   );
 }
