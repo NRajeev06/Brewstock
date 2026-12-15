@@ -1,3 +1,7 @@
+import StoredIcon from "../components/StoredIcon";
+import { Armchair as UIArmchair, CircleCheck as UICircleCheck, Hourglass as UIHourglass, NotebookPen as UINotebookPen, Printer as UIPrinter, ReceiptText as UIReceiptText, Wallet as UIWallet, Wrench as UIWrench } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import { Badge, Button, EmptyState, Skeleton, Tabs } from "../components/UI";
 import { useEffect, useState } from "react";
 import { getOrders, updateOrderStatus, deleteOrder, collectPayment, createPaymentQR, checkPaymentStatus, triggerCardTerminal } from "../api";
 import Modal from "../components/Modal";
@@ -26,6 +30,7 @@ const PAYMENT_METHODS = [
 export default function Orders({ settings }) {
   const [orders, setOrders] = useState([]);
   const [filter, setFilter] = useState("all");
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [paymentModal, setPaymentModal] = useState(null);
   const [paymentProcess, setPaymentProcess] = useState(null);
@@ -35,8 +40,10 @@ export default function Orders({ settings }) {
 
   const load = (force = false) => {
     if (orders.length === 0) setLoading(true);
+    setLoadError(false);
     getOrders(filter === "all" ? undefined : filter, force)
       .then(setOrders)
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   };
 
@@ -234,127 +241,50 @@ export default function Orders({ settings }) {
   const pending   = orders.filter(o => o.status !== "completed");
   const completed = orders.filter(o => o.status === "completed");
 
-  const countsMap = {
-    all: orders.length,
-    pending: pending.length,
-    completed: completed.length
-  };
+  const filters = [
+    { id: "all", label: "All orders" },
+    { id: "pending", label: `Pending (${pending.length})` },
+    { id: "completed", label: `Completed (${completed.length})` },
+  ];
+  const renderOrder = order => (
+    <OrderCard key={order.id} order={order} onUpdate={handleStatusUpdate} onDelete={handleDelete}
+      onPayment={() => setPaymentModal(order)} onPrint={handlePrint} onPrintKot={handlePrintKot} settings={settings} />
+  );
 
   return (
-    <div className="page-pad" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-
-      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center", flexShrink: 0, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {["all", "pending", "completed"].map(s => (
-            <button key={s} onClick={() => setFilter(s)} style={{
-              padding: "8px 14px", borderRadius: 10,
-              border: `1px solid ${filter === s ? "var(--accent-color)" : "var(--border-color)"}`,
-              background: filter === s ? "rgba(249,115,22,0.12)" : "var(--bg-card)",
-              color: filter === s ? "var(--accent-color)" : "var(--text-secondary)",
-              fontWeight: 600, fontSize: 12, display: "flex", alignItems: "center"
-            }}>
-              {s === "all" ? "All Orders" : `${STATUS_STYLE[s]?.icon} ${STATUS_STYLE[s]?.label}`}
-              <span style={{
-                marginLeft: 6,
-                background: s === "pending" && countsMap[s] > 0 ? "#EF4444" : "var(--bg-hover)",
-                color: s === "pending" && countsMap[s] > 0 ? "#fff" : "var(--text-secondary)",
-                borderRadius: 20, padding: "1px 7px", fontSize: 10, fontWeight: 700
-              }}>
-                {countsMap[s]}
-              </span>
-            </button>
-          ))}
-        </div>
-        <button onClick={load} style={{
-          marginLeft: "auto", background: "var(--bg-card)", border: "1px solid var(--border-color)",
-          borderRadius: 10, padding: "8px 16px", fontSize: 13, fontWeight: 600, color: "var(--text-secondary)"
-        }}>🔄 Refresh</button>
+    <div className="page-pad orders-page">
+      <div className="orders-toolbar">
+        <Tabs className="orders-desktop-tabs" label="Order status" items={filters} value={filter} onChange={setFilter} />
+        <Tabs className="orders-mobile-tabs" label="Order status" items={filters.slice(1)} value={filter === "all" ? "pending" : filter} onChange={setFilter} />
+        <Button onClick={() => load(true)}><RefreshCw aria-hidden="true" /> Refresh</Button>
       </div>
 
-      {pending.length > 0 && (
-        <div style={{
-          background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", borderRadius: 12,
-          padding: "12px 20px", marginBottom: 20, display: "flex", alignItems: "center", gap: 10, flexShrink: 0
-        }}>
-          <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#EF4444", animation: "pulse 1s infinite" }} />
-          <span style={{ fontWeight: 600, color: "#F59E0B", fontSize: 14 }}>
-            {pending.length} new order{pending.length > 1 ? "s" : ""} waiting!
-          </span>
-        </div>
-      )}
-
-      {filter === "all" ? (
+      {loading ? <Skeleton label="Loading orders" /> : loadError ? <EmptyState error title="Could not load orders" /> : filter === "all" ? (
         <div className="orders-columns">
           {[
-            { key: "pending",   list: pending },
-            { key: "completed", list: completed },
-          ].map(col => {
-            const s = STATUS_STYLE[col.key];
-            return (
-              <div key={col.key} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-                <div style={{
-                  display: "flex", alignItems: "center", gap: 8,
-                  marginBottom: 12, padding: "8px 12px", borderRadius: 10,
-                  background: s.bg, flexShrink: 0
-                }}>
-                  <span style={{ fontSize: 16 }}>{s.icon}</span>
-                  <span style={{ fontWeight: 700, color: s.text, fontSize: 13 }}>{s.label}</span>
-                  <span style={{
-                    marginLeft: "auto", background: s.text, color: "var(--bg-app)",
-                    borderRadius: 20, padding: "1px 8px", fontSize: 11, fontWeight: 700
-                  }}>{col.list.length}</span>
-                </div>
-                <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10, paddingRight: 4 }}>
-                  {col.list.length === 0 ? (
-                    <div style={{ background: "var(--bg-card)", borderRadius: 12, border: "1px dashed var(--border-color)", padding: 20, textAlign: "center", color: "#5A5E68", fontSize: 12 }}>
-                      No orders
-                    </div>
-                  ) : col.list.map(order => (
-                    <OrderCard
-                      key={order.id}
-                      order={order}
-                      onUpdate={handleStatusUpdate}
-                      onDelete={handleDelete}
-                      onPayment={() => setPaymentModal(order)}
-                      onPrint={handlePrint}
-                      onPrintKot={handlePrintKot}
-                      settings={settings}
-                    />
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+            { key: "pending", label: "Pending", list: pending.filter(order => order.status === "pending") },
+            { key: "in-progress", label: "Preparing or ready", list: pending.filter(order => order.status !== "pending") },
+            { key: "completed", label: "Completed", list: completed },
+          ].map(({ key, label, list }) => (
+            <section key={key} className="orders-column" data-status={key}>
+              <h2>{label} <Badge>{list.length}</Badge></h2>
+              {list.length ? list.map(renderOrder) : <EmptyState title="No orders" />}
+            </section>
+          ))}
+          <div className="orders-tablet-pending">
+            <section className="orders-column"><h2>Pending <Badge>{pending.length}</Badge></h2>
+            {pending.length ? pending.map(renderOrder) : <EmptyState title="No pending orders" />}</section>
+          </div>
         </div>
       ) : (
-        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
-          {loading ? (
-            <div style={{ textAlign: "center", color: "#5A5E68", padding: 60 }}>Loading orders…</div>
-          ) : orders.length === 0 ? (
-            <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 60, textAlign: "center", color: "#5A5E68" }}>
-              No {filter} orders
-            </div>
-          ) : orders.map(order => (
-            <OrderCard
-              key={order.id}
-              order={order}
-              onUpdate={handleStatusUpdate}
-              onDelete={handleDelete}
-              onPayment={() => setPaymentModal(order)}
-              onPrint={handlePrint}
-              onPrintKot={handlePrintKot}
-              wide
-              settings={settings}
-            />
-          ))}
-        </div>
+        <div className="orders-list">{orders.length ? orders.map(renderOrder) : <EmptyState title={`No ${filter} orders`} />}</div>
       )}
 
       {paymentModal && (
         <Modal
           title={
             paymentProcess 
-              ? `${paymentProcess.method === 'upi' ? '📱 UPI' : '💳 Card'} Terminal — Order #${paymentModal.id}`
+              ? `${paymentProcess.method === 'upi' ? "UPI" : "Card"} Terminal — Order #${paymentModal.id}`
               : `Collect Payment — Order #${paymentModal.id}`
           }
           onClose={() => { setPaymentModal(null); setPaymentProcess(null); setUpiImage(""); setUpiType("p2p"); }}
@@ -363,8 +293,8 @@ export default function Orders({ settings }) {
           {!paymentProcess ? (
             <>
               <div style={{ textAlign: "center", marginBottom: 24 }}>
-                <div style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 4 }}>Amount Due</div>
-                <div style={{ fontSize: 36, fontWeight: 800, color: "var(--accent-color)" }}>{settings?.currency_symbol || "₹"}{paymentModal.total_amount.toFixed(0)}</div>
+                <div style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 4 }}>Amount Due</div>
+                <div style={{ fontSize: 28, fontWeight: 800, color: "var(--accent-color)" }}>{settings?.currency_symbol || "₹"}{paymentModal.total_amount.toFixed(0)}</div>
               </div>
               <div style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 12, textTransform: "uppercase", fontWeight: 600, letterSpacing: "0.5px" }}>
                 Select Payment Method
@@ -383,16 +313,16 @@ export default function Orders({ settings }) {
                       });
                     }
                   }} style={{
-                    padding: "20px 10px", borderRadius: 14, border: "1px solid var(--border-color)",
+                    padding: "20px 10px", borderRadius: 8, border: "1px solid var(--border-color)",
                     background: "var(--bg-input)", color: "var(--text-primary)", display: "flex", flexDirection: "column",
-                    alignItems: "center", gap: 8, fontWeight: 700, fontSize: 13, cursor: "pointer"
+                    alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14, cursor: "pointer"
                   }}>
-                    <span style={{ fontSize: 28 }}>{m.icon}</span>
+                    <span style={{ fontSize: 28 }}><StoredIcon value={m.icon} /></span>
                     {m.label}
                   </button>
                 ))}
               </div>
-              <div style={{ marginTop: 16, fontSize: 11, color: "#5A5E68", textAlign: "center", lineHeight: 1.5 }}>
+              <div style={{ marginTop: 16, fontSize: 12, color: "var(--text-secondary)", textAlign: "center", lineHeight: 1.5 }}>
                 For Card/UPI, the transaction will be transferred to the external terminal automatically.
               </div>
             </>
@@ -405,19 +335,19 @@ export default function Orders({ settings }) {
                 alignItems: "center",
                 gap: 6,
                 padding: "4px 10px",
-                borderRadius: 50,
+                borderRadius: 8,
                 background: settings?.swipe_terminal_type === "simulated" ? "rgba(249,115,22,0.12)" : "rgba(59,130,246,0.12)",
                 color: settings?.swipe_terminal_type === "simulated" ? "var(--accent-color)" : "#3B82F6",
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 marginBottom: 20
               }}>
                 <span style={{
                   width: 6,
                   height: 6,
-                  borderRadius: "50%",
+                  borderRadius: 8,
                   background: settings?.swipe_terminal_type === "simulated" ? "var(--accent-color)" : "#3B82F6",
-                  animation: "pulse 1s infinite"
+                  
                 }} />
                 {paymentProcess.method === "card"
                   ? `${settings?.swipe_terminal_type?.toUpperCase() || 'SIMULATED'} CARD TERMINAL (${settings?.swipe_terminal_ip || '192.168.1.100'})`
@@ -431,11 +361,11 @@ export default function Orders({ settings }) {
                   <div style={{
                     background: "#1E222B",
                     border: "4px solid #2D3343",
-                    borderRadius: 16,
+                    borderRadius: 8,
                     padding: 16,
                     width: "240px",
                     margin: "0 auto 20px",
-                    boxShadow: "0 10px 25px rgba(0,0,0,0.5)",
+                    
                     display: "flex",
                     flexDirection: "column",
                     gap: 12
@@ -455,40 +385,36 @@ export default function Orders({ settings }) {
                       fontSize: 12,
                       border: "2px solid #161a22",
                       textAlign: "center",
-                      boxShadow: paymentProcess.status === "failed" 
-                        ? "inset 0 0 10px rgba(239,68,68,0.15)"
-                        : paymentProcess.status === "approved" 
-                          ? "inset 0 0 10px rgba(0,255,102,0.15)"
-                          : "inset 0 0 10px rgba(59,130,246,0.15)"
+                      
                     }}>
                       {paymentProcess.status === "initiating" && (
                         <>
-                          <div style={{ fontWeight: "bold", fontSize: 13 }}>CONNECTING...</div>
-                          <span style={{ fontSize: 9, color: "var(--text-secondary)", marginTop: 4 }}>HANDSHAKING TERMINAL</span>
+                          <div style={{ fontWeight: "bold", fontSize: 14 }}>CONNECTING...</div>
+                          <span style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>HANDSHAKING TERMINAL</span>
                         </>
                       )}
                       {paymentProcess.status === "waiting" && (
                         <>
-                          <div style={{ color: "#F59E0B", fontWeight: "bold", animation: "blink 1.2s infinite" }}>INSERT / TAP CARD</div>
+                          <div style={{ color: "var(--status-warning)", fontWeight: "bold",  }}>INSERT / TAP CARD</div>
                           <span style={{ fontSize: 16, color: "#fff", fontWeight: "bold", marginTop: 6 }}>{settings?.currency_symbol || "₹"}{paymentModal.total_amount.toFixed(0)}</span>
                         </>
                       )}
                       {paymentProcess.status === "processing" && (
                         <>
-                          <div style={{ color: "#3B82F6", fontWeight: "bold" }}>PROCESSING PIN...</div>
-                          <span style={{ fontSize: 9, color: "var(--text-secondary)", marginTop: 4 }}>PLEASE WAIT</span>
+                          <div style={{ color: "var(--status-info)", fontWeight: "bold" }}>PROCESSING PIN...</div>
+                          <span style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>PLEASE WAIT</span>
                         </>
                       )}
                       {paymentProcess.status === "approved" && (
                         <>
-                          <div style={{ color: "#10B981", fontSize: 14, fontWeight: "bold" }}>APPROVED!</div>
-                          <span style={{ fontSize: 9, color: "var(--text-secondary)", marginTop: 4 }}>REF: TXN-{Math.floor(100000 + Math.random() * 900000)}</span>
+                          <div style={{ color: "var(--status-success)", fontSize: 14, fontWeight: "bold" }}>APPROVED!</div>
+                          <span style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>REF: TXN-{Math.floor(100000 + Math.random() * 900000)}</span>
                         </>
                       )}
                       {paymentProcess.status === "failed" && (
                         <>
-                          <div style={{ color: "#EF4444", fontWeight: "bold" }}>DECLINED</div>
-                          <span style={{ fontSize: 9, color: "var(--text-secondary)", marginTop: 4 }}>{paymentProcess.errorMsg || "TRANSACTION CANCELLED"}</span>
+                          <div style={{ color: "var(--status-danger)", fontWeight: "bold" }}>DECLINED</div>
+                          <span style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>{paymentProcess.errorMsg || "TRANSACTION CANCELLED"}</span>
                         </>
                       )}
                     </div>
@@ -506,7 +432,7 @@ export default function Orders({ settings }) {
                           borderRadius: 4,
                           padding: "6px 0",
                           textAlign: "center",
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: "bold",
                           borderBottom: "2px solid #1c202a"
                         }}>{k}</div>
@@ -528,37 +454,37 @@ export default function Orders({ settings }) {
                     boxSizing: "border-box"
                   }}>
                     <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
-                      <span style={{ color: "#5A5E68" }}>[00:01]</span>
+                      <span style={{ color: "var(--text-secondary)" }}>[00:01]</span>
                       <span>Initialize terminal: OK</span>
                     </div>
                     {paymentProcess.status !== "initiating" && (
                       <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
-                        <span style={{ color: "#5A5E68" }}>[00:02]</span>
+                        <span style={{ color: "var(--text-secondary)" }}>[00:02]</span>
                         <span>Amount pushed: {settings?.currency_symbol || "₹"}{paymentModal.total_amount.toFixed(0)}</span>
                       </div>
                     )}
                     {paymentProcess.status === "processing" && (
                       <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
-                        <span style={{ color: "#5A5E68" }}>[00:06]</span>
-                        <span style={{ color: "#F59E0B" }}>Card Inserted. PIN verification pending.</span>
+                        <span style={{ color: "var(--text-secondary)" }}>[00:06]</span>
+                        <span style={{ color: "var(--status-warning)" }}>Card Inserted. PIN verification pending.</span>
                       </div>
                     )}
                     {paymentProcess.status === "approved" && (
                       <>
                         <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
-                          <span style={{ color: "#5A5E68" }}>[00:06]</span>
+                          <span style={{ color: "var(--text-secondary)" }}>[00:06]</span>
                           <span>Card Verified (VISA CHIP)</span>
                         </div>
                         <div style={{ display: "flex", gap: 8 }}>
-                          <span style={{ color: "#5A5E68" }}>[00:08]</span>
-                          <span style={{ color: "#10B981" }}>Transaction authorized. Status: SUCCESS</span>
+                          <span style={{ color: "var(--text-secondary)" }}>[00:08]</span>
+                          <span style={{ color: "var(--status-success)" }}>Transaction authorized. Status: SUCCESS</span>
                         </div>
                       </>
                     )}
                     {paymentProcess.status === "failed" && (
                       <div style={{ display: "flex", gap: 8 }}>
-                        <span style={{ color: "#5A5E68" }}>[00:04]</span>
-                        <span style={{ color: "#EF4444" }}>Terminal Error: {paymentProcess.errorMsg || "Cancelled"}</span>
+                        <span style={{ color: "var(--text-secondary)" }}>[00:04]</span>
+                        <span style={{ color: "var(--status-danger)" }}>Terminal Error: {paymentProcess.errorMsg || "Cancelled"}</span>
                       </div>
                     )}
                   </div>
@@ -577,9 +503,9 @@ export default function Orders({ settings }) {
                       <div style={{
                         background: "#fff",
                         padding: 12,
-                        borderRadius: 14,
+                        borderRadius: 8,
                         display: "inline-block",
-                        boxShadow: "0 10px 30px rgba(0,0,0,0.3)"
+                        
                       }}>
                         <img 
                           src={upiType === "razorpay" ? upiImage : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=0&data=${encodeURIComponent(
@@ -595,10 +521,10 @@ export default function Orders({ settings }) {
                     <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", marginBottom: 4 }}>
                       Scan QR to Pay
                     </div>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: "var(--accent-color)", marginBottom: 6 }}>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "var(--accent-color)", marginBottom: 6 }}>
                       {settings?.currency_symbol || "₹"}{paymentModal.total_amount.toFixed(0)}
                     </div>
-                    <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                       UPI ID: <span style={{ color: "var(--text-primary)", fontFamily: "monospace" }}>{settings.upi_id || "merchant@upi"}</span>
                     </div>
                   </div>
@@ -618,8 +544,8 @@ export default function Orders({ settings }) {
                       marginBottom: 20,
                       boxSizing: "border-box"
                     }}>
-                      <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#F59E0B", animation: "pulse 1s infinite" }} />
-                      <span style={{ fontSize: 12, color: "#F59E0B", fontWeight: 600 }}>
+                      <div style={{ width: 8, height: 8, borderRadius: 8, background: "#F59E0B",  }} />
+                      <span style={{ fontSize: 12, color: "var(--status-warning)", fontWeight: 600 }}>
                         Waiting for payment… QR expires in {Math.floor(upiTimer / 60)}:{String(upiTimer % 60).padStart(2, '0')}
                       </span>
                     </div>
@@ -639,8 +565,8 @@ export default function Orders({ settings }) {
                       marginBottom: 20,
                       boxSizing: "border-box"
                     }}>
-                      <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#10B981" }} />
-                      <span style={{ fontSize: 12, color: "#10B981", fontWeight: 600 }}>
+                      <div style={{ width: 8, height: 8, borderRadius: 8, background: "#10B981" }} />
+                      <span style={{ fontSize: 12, color: "var(--status-success)", fontWeight: 600 }}>
                         Payment Received Successfully!
                       </span>
                     </div>
@@ -660,8 +586,8 @@ export default function Orders({ settings }) {
                       marginBottom: 20,
                       boxSizing: "border-box"
                     }}>
-                      <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#EF4444" }} />
-                      <span style={{ fontSize: 12, color: "#EF4444", fontWeight: 600 }}>
+                      <div style={{ width: 8, height: 8, borderRadius: 8, background: "#EF4444" }} />
+                      <span style={{ fontSize: 12, color: "var(--status-danger)", fontWeight: 600 }}>
                         UPI Error: {paymentProcess.errorMsg || "Expired"}
                       </span>
                     </div>
@@ -676,22 +602,22 @@ export default function Orders({ settings }) {
                 paddingTop: 16,
                 marginTop: 4
               }}>
-                <div style={{ fontSize: 10, color: "#5A5E68", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.5px", marginBottom: 8, textAlign: "center" }}>
-                  🔧 Simulation Dashboard (Sandbox)
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.5px", marginBottom: 8, textAlign: "center" }}>
+                  <UIWrench aria-hidden="true" /> Simulation Dashboard (Sandbox)
                 </div>
                 
                 {/* Auto advance toggle */}
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, padding: "0 6px" }}>
-                  <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>Auto-simulate customer interaction:</span>
+                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>Auto-simulate customer interaction:</span>
                   <button 
                     onClick={() => setPaymentProcess(prev => prev ? { ...prev, autoAdvance: !prev.autoAdvance } : null)}
                     style={{
                       background: paymentProcess.autoAdvance ? "var(--accent-color)" : "var(--bg-hover)",
-                      color: paymentProcess.autoAdvance ? "#fff" : "var(--text-secondary)",
+                      color: paymentProcess.autoAdvance ? "var(--accent-ink)" : "var(--text-secondary)",
                       border: "none",
                       padding: "4px 8px",
                       borderRadius: 6,
-                      fontSize: 10,
+                      fontSize: 12,
                       fontWeight: "bold"
                     }}
                   >
@@ -699,20 +625,20 @@ export default function Orders({ settings }) {
                   </button>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <button 
                     disabled={paymentProcess.status === "approved"}
                     onClick={() => {
                       setPaymentProcess(prev => prev ? { ...prev, status: "approved", autoAdvance: false } : null);
                     }} 
                     style={{
-                      background: "#10B981",
-                      color: "#fff",
+                      background: "var(--bg-hover)",
+                      color: "var(--text-primary)",
                       border: "none",
                       padding: "8px",
                       borderRadius: 8,
                       fontWeight: 700,
-                      fontSize: 11
+                      fontSize: 12
                     }}
                   >
                     Simulate Success
@@ -729,12 +655,12 @@ export default function Orders({ settings }) {
                     }} 
                     style={{
                       background: "rgba(239, 68, 68, 0.15)",
-                      color: "#EF4444",
+                      color: "var(--status-danger)",
                       border: "1px solid rgba(239, 68, 68, 0.3)",
                       padding: "8px",
                       borderRadius: 8,
                       fontWeight: 700,
-                      fontSize: 11
+                      fontSize: 12
                     }}
                   >
                     Simulate Decline
@@ -774,32 +700,32 @@ function OrderCard({ order, onUpdate, onDelete, onPayment, onPrint, onPrintKot, 
 
   return (
     <div style={{
-      background: "var(--bg-card)", borderRadius: 14, border: "1px solid var(--border-color)",
+      background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)",
       padding: 16, display: wide ? "flex" : "block", flexWrap: wide ? "wrap" : "nowrap", gap: wide ? 16 : 0,
       alignItems: wide ? "flex-start" : "unset"
     }}>
       <div style={{ flex: wide ? "0 0 200px" : "unset", marginBottom: wide ? 0 : 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-          <div style={{ fontWeight: 700, color: "var(--accent-color)", fontSize: 15 }}>#{order.id}</div>
-          <span style={{ background: s.bg, color: s.text, padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 700 }}>
-            {s.icon} {s.label}
+          <div style={{ fontWeight: 700, color: "var(--accent-color)", fontSize: 16 }}>#{order.id}</div>
+          <span style={{ background: s.bg, color: s.text, padding: "3px 10px", borderRadius: 8, fontSize: 12, fontWeight: 700 }}>
+            <StoredIcon value={s.icon} /> {s.label}
           </span>
         </div>
         <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 2, color: "var(--text-primary)" }}>
           {order.customer_name || "Walk-in"}
         </div>
         {order.table_number && (
-          <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>🪑 {order.table_number}</div>
+          <div style={{ fontSize: 12, color: "var(--text-secondary)" }}><UIArmchair aria-hidden="true" /> {order.table_number}</div>
         )}
-        <div style={{ fontSize: 11, color: "#5A5E68", marginTop: 4 }}>{formatTime(order.created_at)}</div>
+        <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>{formatTime(order.created_at)}</div>
         <div style={{ marginTop: 6 }}>
           {isPaid ? (
-            <span style={{ background: "rgba(16,185,129,0.12)", color: "#10B981", padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 700 }}>
-              ✅ Paid via {order.payment_method?.toUpperCase()}
+            <span style={{ background: "rgba(16,185,129,0.12)", color: "var(--status-success)", padding: "3px 10px", borderRadius: 8, fontSize: 12, fontWeight: 700 }}>
+              <UICircleCheck aria-hidden="true" /> Paid via {order.payment_method?.toUpperCase()}
             </span>
           ) : (
-            <span style={{ background: "rgba(239,68,68,0.12)", color: "#EF4444", padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 700 }}>
-              ⏳ Unpaid
+            <span style={{ background: "rgba(239,68,68,0.12)", color: "var(--status-danger)", padding: "3px 10px", borderRadius: 8, fontSize: 12, fontWeight: 700 }}>
+              <UIHourglass aria-hidden="true" /> Unpaid
             </span>
           )}
         </div>
@@ -808,11 +734,11 @@ function OrderCard({ order, onUpdate, onDelete, onPayment, onPrint, onPrintKot, 
       <div style={{ flex: 1, marginBottom: wide ? 0 : 12 }}>
         {order.order_items?.map((oi, i) => (
           <div key={i} style={{
-            display: "flex", justifyContent: "space-between", fontSize: 13, padding: "4px 0",
+            display: "flex", justifyContent: "space-between", fontSize: 14, padding: "4px 0",
             borderBottom: i < order.order_items.length - 1 ? "1px solid var(--border-color)" : "none"
           }}>
             <span style={{ color: "var(--text-primary)" }}>{oi.quantity}× {oi.menu_item?.name || `Item #${oi.menu_item_id}`}</span>
-            <span style={{ fontWeight: 600, color: "#10B981" }}>{settings?.currency_symbol || "₹"}{oi.subtotal.toFixed(0)}</span>
+            <span style={{ fontWeight: 600, color: "var(--status-success)" }}>{settings?.currency_symbol || "₹"}{oi.subtotal.toFixed(0)}</span>
           </div>
         ))}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border-color)" }}>
@@ -821,41 +747,41 @@ function OrderCard({ order, onUpdate, onDelete, onPayment, onPrint, onPrintKot, 
         </div>
         {order.note && (
           <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)", background: "var(--bg-input)", borderRadius: 8, padding: "6px 10px" }}>
-            📝 {order.note}
+            <UINotebookPen aria-hidden="true" /> {order.note}
           </div>
         )}
       </div>
 
-      <div style={{ display: "flex", gap: 6, flex: wide ? "0 0 auto" : "unset", flexDirection: wide ? "column" : "row", flexWrap: "wrap" }}>
+      <div className="order-actions" style={{ display: "flex", gap: 8, flex: wide ? "0 0 auto" : "unset", flexDirection: wide ? "column" : "row", flexWrap: "wrap" }}>
         {s.next && (
           <button onClick={() => onUpdate(order.id, order.status)} style={{
-            background: "var(--accent-color)", color: "#fff", border: "none",
-            padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 11, cursor: "pointer",
+            background: "var(--accent-color)", color: "var(--accent-ink)", border: "none",
+            padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer",
             whiteSpace: "nowrap", flexShrink: 0, flex: 1
           }}>{NEXT_LABEL[order.status]}</button>
         )}
         {!isPaid && (
           <button onClick={onPayment} style={{
-            background: "#10B981", color: "#fff", border: "none",
-            padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 11, cursor: "pointer",
+            background: "var(--bg-hover)", color: "var(--text-primary)", border: "none",
+            padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer",
             whiteSpace: "nowrap", flexShrink: 0, flex: 1
-          }}>💰 Collect Payment</button>
+          }}><UIWallet aria-hidden="true" /> Collect Payment</button>
         )}
         {isPaid && (
           <button onClick={() => onPrint(order)} style={{
-            background: "#3B82F6", color: "#fff", border: "none",
-            padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 11, cursor: "pointer",
+            background: "var(--bg-hover)", color: "var(--text-primary)", border: "none",
+            padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer",
             whiteSpace: "nowrap", flexShrink: 0, flex: 1
-          }}>🖨️ Print Bill</button>
+          }}><UIPrinter aria-hidden="true" /> Print Bill</button>
         )}
         <button onClick={() => onPrintKot(order)} style={{
           background: "var(--bg-input)", color: "var(--text-primary)", border: "1px solid var(--border-color)",
-          padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 11, cursor: "pointer",
+          padding: "8px 10px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer",
           whiteSpace: "nowrap", flexShrink: 0, flex: 1
-        }}>🧾 Print KOT</button>
+        }}><UIReceiptText aria-hidden="true" /> Print KOT</button>
         <button onClick={() => onDelete(order.id)} style={{
           border: "1px solid rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.1)",
-          color: "#EF4444", borderRadius: 8, padding: "8px 10px", fontSize: 11, fontWeight: 600, cursor: "pointer",
+          color: "var(--status-danger)", borderRadius: 8, padding: "8px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer",
           whiteSpace: "nowrap", flexShrink: 0
         }}>Delete</button>
       </div>

@@ -1,7 +1,9 @@
+import { Coffee as UICoffee, KeyRound as UIKeyRound, Radio as UIRadio } from "lucide-react";
+import { Coffee, Eye, EyeOff } from "lucide-react";
 import { useState, useEffect, lazy, Suspense } from "react";
 import { Toaster, toast } from "react-hot-toast";
 import AppShell from "./components/AppShell";
-import { Skeleton } from "./components/UI";
+import { Button, Field, IconButton, Input, Panel, Skeleton, Tabs } from "./components/UI";
 import Dashboard from "./pages/Dashboard";
 import { getDashboard, getOrders, getAuthStatus, registerUser, loginAdmin, verifyToken, getSettings, updateSettings, changePassword, testSwipeConnection, clearApiCache } from "./api";
 
@@ -151,19 +153,19 @@ function Settings({ settings, onSettingsChange }) {
           <div style={{
             background: "var(--bg-card)",
             border: "1px solid var(--border-color)",
-            borderRadius: 16,
+            borderRadius: 8,
             padding: 28,
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.15)"
+            
           }}>
-            <h3 style={{ fontSize: 18, fontWeight: 700, color: "#F9FAFB", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
-              <span>☕</span> Café Profile
+            <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
+              <span><UICoffee aria-hidden="true" /></span> Café Profile
             </h3>
-            <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 24 }}>Update your café identity and currency system.</p>
+            <p style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 24 }}>Update your café identity and currency system.</p>
             
             <form onSubmit={handleUpdateDetails} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Café Name</label>
-                <input
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Café Name</label>
+                <input aria-label="BrewStock Cafe"
                   type="text"
                   value={cafeName}
                   onChange={e => setCafeName(e.target.value)}
@@ -182,7 +184,7 @@ function Settings({ settings, onSettingsChange }) {
               </div>
               
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Currency Symbol</label>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Currency Symbol</label>
                 <select
                   value={currencySymbol}
                   onChange={e => setCurrencySymbol(e.target.value)}
@@ -205,7 +207,7 @@ function Settings({ settings, onSettingsChange }) {
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Application Theme</label>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Application Theme</label>
                 <select
                   value={theme}
                   onChange={e => setTheme(e.target.value)}
@@ -229,7 +231,7 @@ function Settings({ settings, onSettingsChange }) {
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Navigation Bar Layout Style</label>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Navigation Bar Layout Style</label>
                 <select
                   value={navLayout}
                   onChange={e => setNavLayout(e.target.value)}
@@ -255,7 +257,7 @@ function Settings({ settings, onSettingsChange }) {
                 disabled={updatingDetails}
                 style={{
                   background: "var(--accent-color)",
-                  color: "#FFFFFF",
+                  color: "var(--accent-ink)",
                   border: "none",
                   padding: "12px 20px",
                   borderRadius: 10,
@@ -264,7 +266,7 @@ function Settings({ settings, onSettingsChange }) {
                   cursor: "pointer",
                   transition: "all 0.2s",
                   alignSelf: "flex-start",
-                  boxShadow: "0 4px 12px rgba(249, 115, 22, 0.15)"
+                  
                 }}
               >
                 {updatingDetails ? "Saving..." : "Save Profile Details"}
@@ -276,18 +278,18 @@ function Settings({ settings, onSettingsChange }) {
           <div style={{
             background: "var(--bg-card)",
             border: "1px solid var(--border-color)",
-            borderRadius: 16,
+            borderRadius: 8,
             padding: 28,
-            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.15)"
+            
           }}>
-            <h3 style={{ fontSize: 18, fontWeight: 700, color: "#F9FAFB", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
-              <span>📡</span> External Payment Integrations
+            <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
+              <span><UIRadio aria-hidden="true" /></span> External Payment Integrations
             </h3>
-            <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 24 }}>Setup external swipe terminals and customer scan UPI VPA.</p>
+            <p style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 24 }}>Setup external swipe terminals and customer scan UPI VPA.</p>
             
             <form onSubmit={handleUpdateDetails} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>UPI Integration Type</label>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>UPI Integration Type</label>
                 <select
                   value={upiIntegrationType}
                   onChange={e => setUpiIntegrationType(e.target.value)}
@@ -310,8 +312,8 @@ function Settings({ settings, onSettingsChange }) {
 
               {upiIntegrationType === "p2p" ? (
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>UPI ID / VPA (For Dynamic QR Codes)</label>
-                  <input
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>UPI ID / VPA (For Dynamic QR Codes)</label>
+                  <input aria-label="merchant@upi"
                     type="text"
                     value={upiId}
                     onChange={e => setUpiId(e.target.value)}
@@ -329,10 +331,10 @@ function Settings({ settings, onSettingsChange }) {
                   />
                 </div>
               ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Razorpay Key ID</label>
-                    <input
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Razorpay Key ID</label>
+                    <input aria-label="rzp_live_"
                       type="text"
                       value={razorpayKeyId}
                       onChange={e => setRazorpayKeyId(e.target.value)}
@@ -351,8 +353,8 @@ function Settings({ settings, onSettingsChange }) {
                     />
                   </div>
                   <div>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Razorpay Key Secret</label>
-                    <input
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Razorpay Key Secret</label>
+                    <input aria-label="••••••••"
                       type="password"
                       value={razorpayKeySecret}
                       onChange={e => setRazorpayKeySecret(e.target.value)}
@@ -374,7 +376,7 @@ function Settings({ settings, onSettingsChange }) {
               )}
 
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Terminal Integration Mode</label>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Terminal Integration Mode</label>
                 <select
                   value={swipeTerminalType}
                   onChange={e => setSwipeTerminalType(e.target.value)}
@@ -397,10 +399,10 @@ function Settings({ settings, onSettingsChange }) {
               </div>
 
               {swipeTerminalType !== "simulated" && (
-                <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
+                <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
                   <div>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Swipe Terminal IP</label>
-                    <input
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Swipe Terminal IP</label>
+                    <input aria-label="192.168.1.100"
                       type="text"
                       value={swipeTerminalIp}
                       onChange={e => setSwipeTerminalIp(e.target.value)}
@@ -419,8 +421,8 @@ function Settings({ settings, onSettingsChange }) {
                     />
                   </div>
                   <div>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Port</label>
-                    <input
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Port</label>
+                    <input aria-label="8080"
                       type="number"
                       value={swipeTerminalPort}
                       onChange={e => setSwipeTerminalPort(e.target.value)}
@@ -447,7 +449,7 @@ function Settings({ settings, onSettingsChange }) {
                   disabled={updatingDetails}
                   style={{
                     background: "var(--accent-color)",
-                    color: "#FFFFFF",
+                    color: "var(--accent-ink)",
                     border: "none",
                     padding: "12px 20px",
                     borderRadius: 10,
@@ -455,7 +457,7 @@ function Settings({ settings, onSettingsChange }) {
                     fontSize: 14,
                     cursor: "pointer",
                     transition: "all 0.2s",
-                    boxShadow: "0 4px 12px rgba(249, 115, 22, 0.15)"
+                    
                   }}
                 >
                   {updatingDetails ? "Saving..." : "Save Payment Settings"}
@@ -490,19 +492,19 @@ function Settings({ settings, onSettingsChange }) {
         <div style={{
           background: "var(--bg-card)",
           border: "1px solid var(--border-color)",
-          borderRadius: 16,
+          borderRadius: 8,
           padding: 28,
-          boxShadow: "0 4px 20px rgba(0, 0, 0, 0.15)"
+          
         }}>
-          <h3 style={{ fontSize: 18, fontWeight: 700, color: "#F9FAFB", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
-            <span>🔑</span> Security Settings
+          <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
+            <span><UIKeyRound aria-hidden="true" /></span> Security Settings
           </h3>
-          <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 24 }}>Update your portal login password.</p>
+          <p style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 24 }}>Update your portal login password.</p>
           
           <form onSubmit={handleChangePassword} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div>
-              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Old Password</label>
-              <input
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Old Password</label>
+              <input aria-label="••••••••"
                 type="password"
                 placeholder="••••••••"
                 value={oldPassword}
@@ -521,8 +523,8 @@ function Settings({ settings, onSettingsChange }) {
             </div>
             
             <div>
-              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>New Password</label>
-              <input
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>New Password</label>
+              <input aria-label="••••••••"
                 type="password"
                 placeholder="••••••••"
                 value={newPassword}
@@ -541,8 +543,8 @@ function Settings({ settings, onSettingsChange }) {
             </div>
 
             <div>
-              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Confirm New Password</label>
-              <input
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 8 }}>Confirm New Password</label>
+              <input aria-label="••••••••"
                 type="password"
                 placeholder="••••••••"
                 value={confirmPassword}
@@ -565,7 +567,7 @@ function Settings({ settings, onSettingsChange }) {
               disabled={updatingPassword}
               style={{
                 background: "var(--accent-color)",
-                color: "#FFFFFF",
+                color: "var(--accent-ink)",
                 border: "none",
                 padding: "12px 20px",
                 borderRadius: 10,
@@ -574,7 +576,7 @@ function Settings({ settings, onSettingsChange }) {
                 cursor: "pointer",
                 transition: "all 0.2s",
                 alignSelf: "flex-start",
-                boxShadow: "0 4px 12px rgba(249, 115, 22, 0.15)"
+                
               }}
             >
               {updatingPassword ? "Changing..." : "Change Password"}
@@ -655,221 +657,34 @@ function AuthScreen({ onLoginSuccess }) {
   };
 
   return (
-    <div style={{
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      minHeight: "100dvh",
-      width: "100vw",
-      padding: "16px",
-      overflowY: "auto",
-      background: "radial-gradient(circle at top right, #1E1B18, var(--bg-app))",
-      fontFamily: "'DM Sans', sans-serif"
-    }}>
-      <div className="auth-card" style={{
-        background: "rgba(26, 29, 35, 0.65)",
-        backdropFilter: "blur(12px)",
-        border: "1px solid rgba(42, 45, 53, 0.8)",
-        borderRadius: 24,
-        boxShadow: "0 20px 40px rgba(0, 0, 0, 0.4), 0 0 50px rgba(249, 115, 22, 0.05)",
-        textAlign: "center"
-      }}>
-        <div style={{
-          width: 56,
-          height: 56,
-          background: "var(--accent-color)",
-          borderRadius: 16,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize: 28,
-          margin: "0 auto 18px",
-          boxShadow: "0 8px 24px rgba(249, 115, 22, 0.3)"
-        }}>☕</div>
-        <h2 style={{ fontSize: 24, fontWeight: 800, color: "#F9FAFB", marginBottom: 6, letterSpacing: "-0.5px" }}>
-          BrewStock Portal
-        </h2>
-        <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 22 }}>
-          {mode === "register"
-            ? (hasUsers ? "Create a new account to access the portal" : "Create your owner account to get started")
-            : "Sign in with your email/username and password"}
-        </p>
-
-        {/* Login / Register Switcher */}
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: 6,
-          background: "var(--bg-input)",
-          padding: 4,
-          borderRadius: 12,
-          border: "1px solid var(--border-color)",
-          marginBottom: 20
-        }}>
-          {[
-            { id: "login", label: "Sign In" },
-            { id: "register", label: "Register" },
-          ].map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setMode(tab.id)}
-              style={{
-                padding: "9px 12px",
-                borderRadius: 9,
-                border: "none",
-                fontWeight: 700,
-                fontSize: 13,
-                background: mode === tab.id ? "var(--accent-color)" : "transparent",
-                color: mode === tab.id ? "#FFFFFF" : "var(--text-secondary)",
-                cursor: "pointer"
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {mode === "register" && (
-            <div style={{ textAlign: "left" }}>
-              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
-                Full Name
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. Alex Johnson"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                disabled={loading}
-                className="login-input"
-                style={{
-                  width: "100%", padding: "11px 14px", borderRadius: 12,
-                  border: "1px solid var(--border-color)", background: "var(--bg-input)",
-                  color: "var(--text-primary)", fontSize: 14, outline: "none"
-                }}
-              />
-            </div>
-          )}
-
-          <div style={{ textAlign: "left" }}>
-            <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
-              {mode === "login" && !hasUsers ? "Email or Username (optional for admin)" : "Email or Username"}
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. owner@cafe.com"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              disabled={loading}
-              autoComplete="username"
-              className="login-input"
-              style={{
-                width: "100%", padding: "11px 14px", borderRadius: 12,
-                border: "1px solid var(--border-color)", background: "var(--bg-input)",
-                color: "var(--text-primary)", fontSize: 14, outline: "none"
-              }}
-            />
+    <div className="auth-screen">
+      <Panel className="auth-panel">
+        <header className="auth-heading">
+          <Coffee aria-hidden="true" />
+          <h1>BrewStock</h1>
+          <p>{mode === "register" ? (hasUsers ? "Create an account" : "Create your owner account") : "Sign in to the café workspace"}</p>
+        </header>
+        <Tabs label="Account access" value={mode} onChange={setMode} items={[{ id: "login", label: "Sign in" }, { id: "register", label: "Register" }]} />
+        <form onSubmit={handleSubmit}>
+          {mode === "register" && <Field label="Full name"><Input value={name} onChange={event => setName(event.target.value)} autoComplete="name" disabled={loading} /></Field>}
+          <Field label={mode === "login" && !hasUsers ? "Email or username (optional for admin)" : "Email or username"}>
+            <Input value={email} onChange={event => setEmail(event.target.value)} autoComplete="username" disabled={loading} />
+          </Field>
+          {mode === "register" && !hasUsers && <Field label="Café name (optional)"><Input value={cafeName} onChange={event => setCafeName(event.target.value)} autoComplete="organization" disabled={loading} /></Field>}
+          <div className="password-control">
+            <Field label="Password">
+              <Input type={showPassword ? "text" : "password"} value={password} onChange={event => setPassword(event.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} disabled={loading} />
+            </Field>
+            <IconButton label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword(!showPassword)}>
+              {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </IconButton>
           </div>
-
-          {mode === "register" && !hasUsers && (
-            <div style={{ textAlign: "left" }}>
-              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
-                Café Name (Optional)
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. BrewStock Cafe"
-                value={cafeName}
-                onChange={e => setCafeName(e.target.value)}
-                disabled={loading}
-                className="login-input"
-                style={{
-                  width: "100%", padding: "11px 14px", borderRadius: 12,
-                  border: "1px solid var(--border-color)", background: "var(--bg-input)",
-                  color: "var(--text-primary)", fontSize: 14, outline: "none"
-                }}
-              />
-            </div>
-          )}
-
-          <div style={{ position: "relative", textAlign: "left" }}>
-            <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
-              Password
-            </label>
-            <input
-              type={showPassword ? "text" : "password"}
-              placeholder="••••••••"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              disabled={loading}
-              autoComplete={mode === "register" ? "new-password" : "current-password"}
-              className="login-input"
-              style={{
-                width: "100%", padding: "11px 42px 11px 14px", borderRadius: 12,
-                border: "1px solid var(--border-color)", background: "var(--bg-input)",
-                color: "var(--text-primary)", fontSize: 14, outline: "none"
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              style={{
-                position: "absolute", right: 14, bottom: 11,
-                background: "none", border: "none", color: "#5A5E68",
-                cursor: "pointer", fontSize: 16, padding: 0
-              }}
-            >
-              {showPassword ? "👁️" : "🙈"}
-            </button>
-          </div>
-
-          {mode === "register" && (
-            <div style={{ textAlign: "left" }}>
-              <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 6, letterSpacing: "0.5px" }}>
-                Confirm Password
-              </label>
-              <input
-                type={showPassword ? "text" : "password"}
-                placeholder="••••••••"
-                value={confirmPassword}
-                onChange={e => setConfirmPassword(e.target.value)}
-                disabled={loading}
-                autoComplete="new-password"
-                className="login-input"
-                style={{
-                  width: "100%", padding: "11px 14px", borderRadius: 12,
-                  border: "1px solid var(--border-color)", background: "var(--bg-input)",
-                  color: "var(--text-primary)", fontSize: 14, outline: "none"
-                }}
-              />
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="login-submit-btn"
-            style={{
-              background: "var(--accent-color)",
-              color: "#FFFFFF",
-              border: "none",
-              padding: "13px 20px",
-              borderRadius: 12,
-              fontWeight: 700,
-              fontSize: 14,
-              cursor: "pointer",
-              transition: "all 0.2s",
-              boxShadow: "0 4px 12px rgba(249, 115, 22, 0.2)",
-              marginTop: 6
-            }}
-          >
-            {loading
-              ? (mode === "register" ? "Creating Account..." : "Signing In...")
-              : (mode === "register" ? "Create Account" : "Sign In")}
-          </button>
+          {mode === "register" && <Field label="Confirm password"><Input type={showPassword ? "text" : "password"} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" disabled={loading} /></Field>}
+          <Button type="submit" variant="primary" className="auth-submit" disabled={loading}>
+            {loading ? (mode === "register" ? "Creating account…" : "Signing in…") : (mode === "register" ? "Create account" : "Sign in")}
+          </Button>
         </form>
-      </div>
+      </Panel>
     </div>
   );
 }
@@ -987,7 +802,7 @@ export default function App() {
 
   if (!token) {
     return (
-      <div style={{ minHeight: "100dvh", width: "100vw", overflowY: "auto", background: "var(--bg-app)" }}>
+      <div style={{ minHeight: "100dvh", width: "100%", overflowY: "auto", background: "var(--bg-app)" }}>
         <Toaster position="top-right" toastOptions={{ className: "brew-toast" }} />
         <AuthScreen onLoginSuccess={(newToken, newUser) => { setToken(newToken); setUser(newUser); }} />
       </div>
