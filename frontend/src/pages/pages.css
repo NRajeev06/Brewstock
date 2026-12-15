@@ -167,3 +167,13 @@ button[data-icon-only] { min-width: 44px !important; }
 @media (width < 768px) {
   .form-grid { grid-template-columns: minmax(0, 1fr) !important; }
 }
+.orders-phone-list { display: none; }
+@media (width < 768px) {
+  .orders-phone-list { display: grid; }
+  .orders-tablet-pending { display: none !important; }
+}
+.order-actions button {
+  flex: 1 0 auto !important;
+  min-inline-size: max-content;
+  white-space: nowrap !important;
+}

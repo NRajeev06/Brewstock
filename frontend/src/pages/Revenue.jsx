@@ -135,8 +135,8 @@ export default function Revenue({ settings }) {
                 <div style={{ width: "100%", height: 240, minHeight: 240 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData} margin={{ left: 0 }}>
-                      <XAxis dataKey={chartKey} tick={{ fontSize: 11, fill: "#5A5E68" }} />
-                      <YAxis tick={{ fontSize: 11, fill: "#5A5E68" }} />
+                      <XAxis dataKey={chartKey} tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
+                      <YAxis tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                       <Tooltip
                         formatter={(v) => [`${currencySymbol}${v.toFixed(0)}`, "Revenue"]}
                         contentStyle={tooltipStyle}
@@ -219,7 +219,7 @@ export default function Revenue({ settings }) {
                 <div style={{ width: "100%", height: 240, minHeight: 240 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={data.top_items} layout="vertical" margin={{ left: 10 }}>
-                      <XAxis type="number" tick={{ fontSize: 11, fill: "#5A5E68" }} />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                       <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} width={100} />
                       <Tooltip formatter={(v) => [`${currencySymbol}${v.toFixed(0)}`, "Revenue"]} contentStyle={tooltipStyle} />
                       <Bar isAnimationActive={false} dataKey="revenue" radius={[0, 6, 6, 0]}>
@@ -366,7 +366,7 @@ export default function Revenue({ settings }) {
                             <span style={{
                               display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 8,
                               background: PAYMENT_COLORS[order.payment_method?.toLowerCase()] ? `${PAYMENT_COLORS[order.payment_method.toLowerCase()]}1A` : "rgba(255,255,255,0.08)",
-                              color: PAYMENT_COLORS[order.payment_method?.toLowerCase()] || "var(--text-primary)",
+                              color: "var(--text-primary)",
                               fontWeight: 600, fontSize: 12
                             }}>
                               {PAYMENT_ICONS[order.payment_method?.toLowerCase()] || <UICreditCard aria-hidden="true" />} {order.payment_method ? order.payment_method.toUpperCase() : "N/A"}
@@ -376,7 +376,7 @@ export default function Revenue({ settings }) {
                             <span style={{
                               display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 8,
                               background: order.status === "completed" ? "rgba(139,92,246,0.15)" : "rgba(16,185,129,0.15)",
-                              color: order.status === "completed" ? "#8B5CF6" : "#10B981",
+                              color: order.status === "completed" ? "var(--status-info)" : "var(--status-success)",
                               fontWeight: 600, fontSize: 12
                             }}>
                               {order.status === "completed" ? "Completed" : "Paid"}
@@ -431,7 +431,7 @@ export default function Revenue({ settings }) {
                 <span style={{
                   padding: "4px 12px", borderRadius: 10, fontSize: 12, fontWeight: 700,
                   background: selectedOrder.status === "completed" ? "rgba(139,92,246,0.15)" : "rgba(16,185,129,0.15)",
-                  color: selectedOrder.status === "completed" ? "#8B5CF6" : "#10B981"
+                  color: selectedOrder.status === "completed" ? "var(--status-info)" : "var(--status-success)"
                 }}>
                   {selectedOrder.status.toUpperCase()}
                 </span>

@@ -30,8 +30,14 @@ export default function CustomerMenu({ settings: propSettings }) {
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API_URL}/menu/categories?cafe_id=${CAFE_ID}`).then(r => r.json()),
-      fetch(`${API_URL}/menu/items?cafe_id=${CAFE_ID}`).then(r => r.json()),
+      fetch(`${API_URL}/menu/categories?cafe_id=${CAFE_ID}`).then(response => {
+        if (!response.ok) throw new Error("Menu request failed");
+        return response.json();
+      }),
+      fetch(`${API_URL}/menu/items?cafe_id=${CAFE_ID}`).then(response => {
+        if (!response.ok) throw new Error("Menu request failed");
+        return response.json();
+      }),
     ]).then(([cats, menuItems]) => {
       setCategories(Array.isArray(cats) ? cats : []);
       setItems(Array.isArray(menuItems) ? menuItems.filter(i => i.is_available) : []);
@@ -179,7 +185,7 @@ export default function CustomerMenu({ settings: propSettings }) {
             width: "100%", background: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border-color)",
             padding: "16px 24px", borderRadius: 8, fontWeight: 700, fontSize: 16,
             display: "flex", justifyContent: "space-between", alignItems: "center",
-            
+
           }}>
             <span style={{ background: "var(--accent-color)", borderRadius: 8, padding: "2px 10px", fontSize: 14, color: "var(--accent-ink)" }}>{cartCount}</span>
             <span>View Cart</span>
@@ -246,7 +252,7 @@ export default function CustomerMenu({ settings: propSettings }) {
             </div>
             <div className="sticky-checkout"><button onClick={placeOrder} disabled={placing} style={{
               width: "100%", background: placing ? "#9CA3AF" : "var(--accent-color)",
-              color: "#fff", border: "none", padding: "16px", borderRadius: 8,
+              color: "var(--accent-ink)", border: "none", padding: "16px", borderRadius: 8,
               fontWeight: 700, fontSize: 16
             }}>{placing ? "Placing Order…" : "Place order"}</button></div>
         </Modal>

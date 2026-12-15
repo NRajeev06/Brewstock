@@ -1,6 +1,6 @@
 import StoredIcon from "../components/StoredIcon";
 import { Armchair as UIArmchair, Banknote as UIBanknote, ChartColumn as UIChartColumn, Circle as UICircle, CreditCard as UICreditCard, Package as UIPackage, PartyPopper as UIPartyPopper, Printer as UIPrinter, ShoppingCart as UIShoppingCart, Smartphone as UISmartphone, Star as UIStar, UserRound as UIUserRound, Utensils as UIUtensils } from "lucide-react";
-import { Button, EmptyState, Skeleton } from "../components/UI";
+import { Button, EmptyState, Skeleton, Tabs } from "../components/UI";
 import { useEffect, useState } from "react";
 import { createOrder, getTables, updateTable, getDailySettlement, searchCustomerByPhone, createCustomer, getMenuCategories, getMenuItems } from "../api";
 import Modal from "../components/Modal";
@@ -353,9 +353,9 @@ export default function POS({ settings, setPage }) {
             <span style={{ color: "var(--accent-color)", fontWeight: 800, fontSize: 20 }}>{currencySymbol}{finalTotal.toFixed(0)}</span>
           </div>
           
-          <button onClick={placeOrder} disabled={placing || cart.length === 0} style={{
+          <div className="sticky-checkout"><button onClick={placeOrder} disabled={placing || cart.length === 0} style={{
             width: "100%", background: cart.length === 0 ? "var(--bg-hover)" : "var(--accent-color)",
-            color: cart.length === 0 ? "var(--text-secondary)" : "#fff", border: "none",
+            color: cart.length === 0 ? "var(--text-secondary)" : "var(--accent-ink)", border: "none",
             padding: "13px", borderRadius: 8, fontWeight: 700, fontSize: 14
           }}>{placing ? "Placing…" : `Place Order • ${currencySymbol}${finalTotal.toFixed(0)}`}</button>
           {cart.length > 0 && (
@@ -363,7 +363,7 @@ export default function POS({ settings, setPage }) {
               width: "100%", background: "transparent", color: "var(--text-secondary)",
               border: "none", padding: "8px", fontSize: 12, marginTop: 4
             }}>Clear Order</button>
-          )}
+          )}</div>
         </div>
     </>
   );
@@ -376,15 +376,8 @@ export default function POS({ settings, setPage }) {
 
         {/* Top bar */}
         <div style={{ background: "var(--bg-card)", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: "1px solid var(--border-color)" }}>
-          <div style={{ display: "flex", background: "var(--bg-app)", borderRadius: 10, padding: 4, gap: 4 }}>
-            {["dine_in", "takeaway"].map(type => (
-              <button key={type} onClick={() => { setOrderType(type); if (type === "takeaway") setSelectedTable(null); }} style={{
-                padding: "8px 12px", borderRadius: 8, border: "none", fontWeight: 700, fontSize: 14, whiteSpace: "nowrap",
-                background: orderType === type ? "var(--accent-color)" : "transparent",
-                color: orderType === type ? "#fff" : "#5A5E68"
-              }}>{type === "dine_in" ? "Dine In" : "Takeaway"}</button>
-            ))}
-          </div>
+          <Tabs label="Order type" items={[{ id: "dine_in", label: "Dine in" }, { id: "takeaway", label: "Takeaway" }]}
+            value={orderType} onChange={type => { setOrderType(type); if (type === "takeaway") setSelectedTable(null); }} />
 
           {orderType === "dine_in" && (
             <button onClick={() => setShowTablePicker(true)} style={{
@@ -407,8 +400,8 @@ export default function POS({ settings, setPage }) {
           <button
             onClick={handleOpenSettlement}
             style={{
-              padding: "9px 14px", borderRadius: 10, border: "1px solid rgba(139,92,246,0.3)",
-              background: "rgba(139,92,246,0.12)", color: "var(--status-info)", fontSize: 14, fontWeight: 700,
+              padding: "9px 14px", borderRadius: 10, border: "1px solid var(--border-color)",
+              background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14, fontWeight: 700,
               display: "flex", alignItems: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap"
             }}
             title="End of Day POS Counter Settlement & Z-Report"
@@ -434,7 +427,7 @@ export default function POS({ settings, setPage }) {
           {filtered.length === 0 ? (
             <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: 60 }}>No items found</div>
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 140px), 1fr))", gap: 12 }}>
               {filtered.map(item => {
                 const cartItem = cart.find(c => c.id === item.id);
                 return (
@@ -449,7 +442,7 @@ export default function POS({ settings, setPage }) {
                       </div>
                     )}
                     <div style={{
-                      height: 100, background: item.image_url ? `url(${item.image_url}) center/cover` : "var(--bg-hover)",
+                      height: item.image_url ? 104 : 56, background: item.image_url ? `url(${item.image_url}) center/cover` : "var(--bg-hover)",
                       display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28
                     }}>
                       {!item.image_url && <UIUtensils aria-hidden="true" />}
@@ -458,7 +451,7 @@ export default function POS({ settings, setPage }) {
                       <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)", marginBottom: 4, lineHeight: 1.3 }}>
                         {item.name}
                       </div>
-                      <div style={{ fontWeight: 700, fontSize: 16, color: "var(--accent-color)" }}>{currencySymbol}{item.price}</div>
+                      <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>{currencySymbol}{item.price}</div>
                       <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>+{currencySymbol}{(item.price * GST_RATE).toFixed(0)} GST</div>
                     </div>
                   </button>

@@ -6,12 +6,6 @@ import { getItems, createItem, updateItem, deleteItem, clearAllItems, getSupplie
 import Modal, { Field, Input, Select, ModalButtons } from "../components/Modal";
 import toast from "react-hot-toast";
 
-const CAT_COLORS = {
-  Beverages:   { bg: "rgba(249,115,22,0.12)", text: "var(--accent-color)" },
-  "Dry Goods": { bg: "rgba(139,92,246,0.12)", text: "#8B5CF6" },
-  Packaging:   { bg: "rgba(59,130,246,0.12)", text: "#3B82F6" },
-  Cleaning:    { bg: "rgba(16,185,129,0.12)", text: "#10B981" },
-};
 
 const BLANK = { name: "", unit: "kg", stock: 0, min_stock: 0, unit_price: 0, expiry_date: "", category_id: "", supplier_id: "" };
 
@@ -264,7 +258,7 @@ export default function Inventory({ settings }) {
             </thead>
             <tbody>
               {filtered.map((item) => {
-                const cat = CAT_COLORS[item.category?.name] || { bg: "var(--bg-hover)", text: "var(--text-secondary)" };
+
                 const isLow = item.is_low_stock;
                 return (
                   <ResponsiveRow key={item.id} columns={["Name","Category","Stock","Minimum","Unit price","Value","Expires","Supplier","Actions"]} summary={[0,1,2,8]} numeric={[2,3,4,5]} style={{ borderTop: "1px solid var(--border-color)" }}>
@@ -272,7 +266,7 @@ export default function Inventory({ settings }) {
                       <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)" }}>{item.name}</div>
                     </td>
                     <td style={{ padding: "13px 16px" }}>
-                      <span style={{ background: cat.bg, color: cat.text, padding: "3px 10px", borderRadius: 8, fontSize: 12, fontWeight: 600 }}>
+                      <span style={{ background: "var(--bg-hover)", color: "var(--text-secondary)", padding: "3px 10px", borderRadius: 8, fontSize: 12, fontWeight: 600 }}>
                         {item.category?.name || "Uncategorised"}
                       </span>
                     </td>

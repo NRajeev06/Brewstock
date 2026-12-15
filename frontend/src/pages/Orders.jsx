@@ -9,10 +9,10 @@ import { printDocumentHtml, buildBillHtml, buildKotHtml } from "../utils/printRe
 import toast from "react-hot-toast";
 
 const STATUS_STYLE = {
-  pending:    { bg: "rgba(245,158,11,0.12)", text: "#F59E0B", label: "Pending",    icon: "🕐", next: "completed" },
-  preparing:  { bg: "rgba(245,158,11,0.12)", text: "#F59E0B", label: "Pending",    icon: "🕐", next: "completed" },
-  ready:      { bg: "rgba(245,158,11,0.12)", text: "#F59E0B", label: "Pending",    icon: "🕐", next: "completed" },
-  completed:  { bg: "rgba(139,92,246,0.12)", text: "#8B5CF6", label: "Completed",  icon: "🎉", next: null },
+  pending:    { bg: "rgba(245,158,11,0.12)", text: "var(--status-warning)", label: "Pending",    icon: "🕐", next: "completed" },
+  preparing:  { bg: "rgba(245,158,11,0.12)", text: "var(--status-warning)", label: "Preparing",  icon: "🕐", next: "completed" },
+  ready:      { bg: "rgba(245,158,11,0.12)", text: "var(--status-warning)", label: "Ready",      icon: "🕐", next: "completed" },
+  completed:  { bg: "rgba(139,92,246,0.12)", text: "var(--status-info)", label: "Completed",  icon: "🎉", next: null },
 };
 
 const NEXT_LABEL = {
@@ -255,7 +255,7 @@ export default function Orders({ settings }) {
     <div className="page-pad orders-page">
       <div className="orders-toolbar">
         <Tabs className="orders-desktop-tabs" label="Order status" items={filters} value={filter} onChange={setFilter} />
-        <Tabs className="orders-mobile-tabs" label="Order status" items={filters.slice(1)} value={filter === "all" ? "pending" : filter} onChange={setFilter} />
+        <Tabs className="orders-mobile-tabs" label="Order status" items={filters} value={filter} onChange={setFilter} />
         <Button onClick={() => load(true)}><RefreshCw aria-hidden="true" /> Refresh</Button>
       </div>
 
@@ -271,6 +271,7 @@ export default function Orders({ settings }) {
               {list.length ? list.map(renderOrder) : <EmptyState title="No orders" />}
             </section>
           ))}
+          <div className="orders-phone-list orders-list">{orders.length ? orders.map(renderOrder) : <EmptyState title="No orders" />}</div>
           <div className="orders-tablet-pending">
             <section className="orders-column"><h2>Pending <Badge>{pending.length}</Badge></h2>
             {pending.length ? pending.map(renderOrder) : <EmptyState title="No pending orders" />}</section>
@@ -347,7 +348,7 @@ export default function Orders({ settings }) {
                   height: 6,
                   borderRadius: 8,
                   background: settings?.swipe_terminal_type === "simulated" ? "var(--accent-color)" : "#3B82F6",
-                  
+
                 }} />
                 {paymentProcess.method === "card"
                   ? `${settings?.swipe_terminal_type?.toUpperCase() || 'SIMULATED'} CARD TERMINAL (${settings?.swipe_terminal_ip || '192.168.1.100'})`
@@ -365,7 +366,7 @@ export default function Orders({ settings }) {
                     padding: 16,
                     width: "240px",
                     margin: "0 auto 20px",
-                    
+
                     display: "flex",
                     flexDirection: "column",
                     gap: 12
@@ -385,7 +386,7 @@ export default function Orders({ settings }) {
                       fontSize: 12,
                       border: "2px solid #161a22",
                       textAlign: "center",
-                      
+
                     }}>
                       {paymentProcess.status === "initiating" && (
                         <>
@@ -505,7 +506,7 @@ export default function Orders({ settings }) {
                         padding: 12,
                         borderRadius: 8,
                         display: "inline-block",
-                        
+
                       }}>
                         <img 
                           src={upiType === "razorpay" ? upiImage : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=0&data=${encodeURIComponent(
@@ -738,7 +739,7 @@ function OrderCard({ order, onUpdate, onDelete, onPayment, onPrint, onPrintKot, 
             borderBottom: i < order.order_items.length - 1 ? "1px solid var(--border-color)" : "none"
           }}>
             <span style={{ color: "var(--text-primary)" }}>{oi.quantity}× {oi.menu_item?.name || `Item #${oi.menu_item_id}`}</span>
-            <span style={{ fontWeight: 600, color: "var(--status-success)" }}>{settings?.currency_symbol || "₹"}{oi.subtotal.toFixed(0)}</span>
+            <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{settings?.currency_symbol || "₹"}{oi.subtotal.toFixed(0)}</span>
           </div>
         ))}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border-color)" }}>

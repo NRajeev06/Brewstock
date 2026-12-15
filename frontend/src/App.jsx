@@ -3,7 +3,7 @@ import { Coffee, Eye, EyeOff } from "lucide-react";
 import { useState, useEffect, lazy, Suspense } from "react";
 import { Toaster, toast } from "react-hot-toast";
 import AppShell from "./components/AppShell";
-import { Button, Field, IconButton, Input, Panel, Skeleton, Tabs } from "./components/UI";
+import { Button, EmptyState, Field, IconButton, Input, Panel, Skeleton, Tabs } from "./components/UI";
 import Dashboard from "./pages/Dashboard";
 import { getDashboard, getOrders, getAuthStatus, registerUser, loginAdmin, verifyToken, getSettings, updateSettings, changePassword, testSwipeConnection, clearApiCache } from "./api";
 
@@ -155,7 +155,7 @@ function Settings({ settings, onSettingsChange }) {
             border: "1px solid var(--border-color)",
             borderRadius: 8,
             padding: 28,
-            
+
           }}>
             <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
               <span><UICoffee aria-hidden="true" /></span> Café Profile
@@ -266,7 +266,7 @@ function Settings({ settings, onSettingsChange }) {
                   cursor: "pointer",
                   transition: "all 0.2s",
                   alignSelf: "flex-start",
-                  
+
                 }}
               >
                 {updatingDetails ? "Saving..." : "Save Profile Details"}
@@ -280,7 +280,7 @@ function Settings({ settings, onSettingsChange }) {
             border: "1px solid var(--border-color)",
             borderRadius: 8,
             padding: 28,
-            
+
           }}>
             <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
               <span><UIRadio aria-hidden="true" /></span> External Payment Integrations
@@ -457,7 +457,7 @@ function Settings({ settings, onSettingsChange }) {
                     fontSize: 14,
                     cursor: "pointer",
                     transition: "all 0.2s",
-                    
+
                   }}
                 >
                   {updatingDetails ? "Saving..." : "Save Payment Settings"}
@@ -494,7 +494,7 @@ function Settings({ settings, onSettingsChange }) {
           border: "1px solid var(--border-color)",
           borderRadius: 8,
           padding: 28,
-          
+
         }}>
           <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
             <span><UIKeyRound aria-hidden="true" /></span> Security Settings
@@ -576,7 +576,7 @@ function Settings({ settings, onSettingsChange }) {
                 cursor: "pointer",
                 transition: "all 0.2s",
                 alignSelf: "flex-start",
-                
+
               }}
             >
               {updatingPassword ? "Changing..." : "Change Password"}
@@ -703,10 +703,15 @@ export default function App() {
   });
   const [settings, setSettings] = useState({ name: "BrewStock", currency_symbol: "₹", theme: "dark" });
 
+  const [settingsStatus, setSettingsStatus] = useState("loading");
+
   const isCustomerMenu = window.location.pathname.startsWith("/menu/");
 
   const loadSettings = () => {
-    getSettings().then(setSettings).catch(() => {});
+    getSettings().then(data => {
+      setSettings(data);
+      setSettingsStatus("ready");
+    }).catch(() => setSettingsStatus("error"));
   };
 
   const handleLogout = () => {
@@ -718,6 +723,7 @@ export default function App() {
     setPage("dashboard");
     setLowCount(0);
     setPendingOrders(0);
+    setSettingsStatus("loading");
     setSettings({ name: "BrewStock", currency_symbol: "₹", theme: "dark" });
     toast.success("Logged out successfully");
   };
@@ -831,7 +837,10 @@ export default function App() {
       <Toaster position="top-right" toastOptions={{ className: "brew-toast" }} />
       <div key={page} className="page-container">
         <Suspense fallback={<Skeleton />}>
-          <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />
+          {page === "settings" && settingsStatus !== "ready" ? (
+            settingsStatus === "loading" ? <Skeleton label="Loading settings" /> :
+              <EmptyState title="Could not load settings" error><Button onClick={() => { setSettingsStatus("loading"); loadSettings(); }}>Retry</Button></EmptyState>
+          ) : <Page setPage={setPage} settings={settings} onSettingsChange={loadSettings} />}
         </Suspense>
       </div>
     </AppShell>

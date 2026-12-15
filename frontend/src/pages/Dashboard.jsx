@@ -34,7 +34,7 @@ export default function Dashboard({ settings }) {
         </header>
         {stats.low_stock_items.length === 0 ? <EmptyState title="All items are stocked" /> : (
           <Table className="stock-summary">
-            <thead><tr><th scope="col">Item</th><th scope="col">Category</th><th scope="col" data-numeric="">Stock</th><th scope="col" data-numeric="">Minimum</th></tr></thead>
+            <thead><tr><th scope="col">Item</th><th scope="col">Category</th><th scope="col" data-numeric="">Stock</th><th scope="col" data-numeric="">Minimum</th><th scope="col" data-numeric="">Level</th></tr></thead>
             <tbody>
               {stats.low_stock_items.map(item => (
                 <tr key={item.id}>
@@ -42,6 +42,7 @@ export default function Dashboard({ settings }) {
                   <td>{item.category?.name || "—"}</td>
                   <td data-numeric=""><Badge tone="negative">{item.stock} {item.unit}</Badge></td>
                   <td data-numeric="">{item.min_stock}</td>
+                  <td data-numeric="">{Math.min(Math.round((item.stock / (item.min_stock || 1)) * 100), 100)}%</td>
                 </tr>
               ))}
             </tbody>

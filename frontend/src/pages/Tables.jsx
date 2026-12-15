@@ -6,9 +6,9 @@ import Modal, { Field, Input, Select, ModalButtons } from "../components/Modal";
 import toast from "react-hot-toast";
 
 const STATUS_STYLE = {
-  available: { bg: "rgba(16,185,129,0.12)", border: "#10B981", text: "#10B981", label: "Available" },
-  occupied:  { bg: "rgba(239,68,68,0.12)",  border: "#EF4444", text: "#EF4444", label: "Occupied" },
-  reserved:  { bg: "rgba(245,158,11,0.12)", border: "#F59E0B", text: "#F59E0B", label: "Reserved" },
+  available: { bg: "rgba(16,185,129,0.12)", border: "#10B981", text: "var(--status-success)", label: "Available" },
+  occupied:  { bg: "rgba(239,68,68,0.12)",  border: "#EF4444", text: "var(--status-danger)", label: "Occupied" },
+  reserved:  { bg: "rgba(245,158,11,0.12)", border: "#F59E0B", text: "var(--status-warning)", label: "Reserved" },
 };
 
 const BLANK = { name: "", capacity: 4 };
@@ -134,7 +134,7 @@ export default function Tables() {
                       flex: 1, padding: "6px 4px", borderRadius: 7, fontSize: 12, fontWeight: 700,
                       border: `1px solid ${table.status === s ? STATUS_STYLE[s].border : "var(--border-color)"}`,
                       background: table.status === s ? STATUS_STYLE[s].bg : "transparent",
-                      color: table.status === s ? STATUS_STYLE[s].text : "#5A5E68"
+                      color: table.status === s ? STATUS_STYLE[s].text : "var(--text-secondary)"
                     }} aria-pressed={table.status === s}>{STATUS_STYLE[s].label}</button>
                   ))}
                 </div>

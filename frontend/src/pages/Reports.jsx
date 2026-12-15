@@ -62,7 +62,7 @@ export default function Reports({ settings }) {
             <div style={{ width: "100%", height: 280, minHeight: 280 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={topData} layout="vertical" margin={{ left: 10 }}>
-                  <XAxis type="number" tick={{ fontSize: 11, fill: "#5A5E68" }} />
+                  <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                   <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} width={90} />
                   <Tooltip formatter={v => `${settings?.currency_symbol || "₹"}${v}`} contentStyle={tooltipStyle} />
                   <Bar isAnimationActive={false} dataKey="value" radius={[0, 6, 6, 0]}>
@@ -84,7 +84,7 @@ export default function Reports({ settings }) {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={catData}>
                     <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
-                    <YAxis tick={{ fontSize: 11, fill: "#5A5E68" }} />
+                    <YAxis tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                     <Tooltip contentStyle={tooltipStyle} />
                     <Bar isAnimationActive={false} dataKey="count" name="Items" radius={[6, 6, 0, 0]}>
                       {catData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
