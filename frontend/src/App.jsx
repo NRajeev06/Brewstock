@@ -650,7 +650,15 @@ function AuthScreen({ onLoginSuccess }) {
           : `Welcome back, ${res.user?.name || "Admin"}!`
       );
     } catch (err) {
-      toast.error(err.response?.data?.detail || (mode === "register" ? "Registration failed" : "Invalid credentials"));
+      const response = err.response;
+      const detail = response?.data?.detail;
+      if (!response) {
+        toast.error("Could not reach the BrewStock server. Try again.");
+      } else if (typeof detail === "string" && detail) {
+        toast.error(detail);
+      } else {
+        toast.error(mode === "register" ? "Registration failed" : "Sign-in failed. Try again.");
+      }
     } finally {
       setLoading(false);
     }

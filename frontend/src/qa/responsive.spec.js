@@ -180,6 +180,22 @@ test("phone keyboard, dialogs, order lists and checkout", async ({ page, context
   expect(durations.every(value => parseFloat(value) <= 0.001)).toBe(true);
 });
 
+test("sign-in distinguishes rejected credentials from a blocked connection", async ({ page, context }) => {
+  await stubCafe(context);
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Email or username", exact: true }).fill(credentials.email);
+  const password = page.getByLabel("Password", { exact: true });
+  const submit = page.getByRole("button", { name: "Sign in", exact: true }).last();
+  await password.fill("incorrect-test-password");
+  await submit.click();
+  await expect(page.getByText("Invalid credentials", { exact: true })).toBeVisible();
+
+  await page.route("http://127.0.0.1:8000/auth/login", route => route.abort("failed"));
+  await password.fill(credentials.password);
+  await submit.click();
+  await expect(page.getByText("Could not reach the BrewStock server. Try again.", { exact: true })).toBeVisible();
+});
+
 test("sidebar preference and portrait tablet cart", async ({ page, context }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await stubCafe(context, { layout: "sidebar" });
