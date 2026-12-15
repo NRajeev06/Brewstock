@@ -11,9 +11,6 @@
   --accent-hover: #EA580C;
   --bg-hover: #1E222B;
   --border-dark: #353B4A;
-  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.6);
-  --accent-focus-shadow: rgba(249, 115, 22, 0.15);
-  --accent-glow-shadow: rgba(249, 115, 22, 0.35);
 }
 
 :root[data-theme="light"] {
@@ -27,9 +24,6 @@
   --accent-hover: #EA580C;
   --bg-hover: #E2E8F0;
   --border-dark: #CBD5E1;
-  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.08);
-  --accent-focus-shadow: rgba(249, 115, 22, 0.15);
-  --accent-glow-shadow: rgba(249, 115, 22, 0.2);
 }
 
 :root[data-theme="emerald"] {
@@ -43,9 +37,6 @@
   --accent-hover: #059669;
   --bg-hover: #0F766E;
   --border-dark: #10B981;
-  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.5);
-  --accent-focus-shadow: rgba(52, 211, 153, 0.15);
-  --accent-glow-shadow: rgba(52, 211, 153, 0.3);
 }
 
 :root[data-theme="midnight"] {
@@ -59,10 +50,47 @@
   --accent-hover: #1D4ED8;
   --bg-hover: #1E293B;
   --border-dark: #2563EB;
-  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.6);
-  --accent-focus-shadow: rgba(59, 130, 246, 0.15);
-  --accent-glow-shadow: rgba(59, 130, 246, 0.3);
 }
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --type-12: .75rem;
+  --type-14: .875rem;
+  --type-16: 1rem;
+  --type-20: 1.25rem;
+  --type-28: 1.75rem;
+  --layer-sticky: 2;
+  --layer-nav: 10;
+  --target-size: 44px;
+  --breakpoint-tablet: 768px;
+  --breakpoint-desktop: 1024px;
+  --max-content: 1440px;
+  --status-warning: #FBBF24;
+  --status-danger: #FCA5A5;
+  --status-success: #86EFAC;
+  --accent-ink: #090B0E;
+  --active-text: var(--accent-color);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --active-text: #9A3412;
+  --status-warning: #854D0E;
+  --status-danger: #991B1B;
+  --status-success: #166534;
+}
+
+:root:not([data-theme="light"]) { color-scheme: dark; }
+:root[data-theme="midnight"] { --active-text: #93C5FD; --accent-hover: #60A5FA; }
+:root[data-theme="emerald"] { --accent-hover: #34D399; }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -70,164 +98,59 @@ body {
   font-family: 'DM Sans', sans-serif;
   background: var(--bg-app);
   color: var(--text-primary);
-  height: 100vh;
   height: 100dvh;
+  font-size: var(--type-14);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
 }
 
-#root { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+#root { height: 100dvh; display: flex; flex-direction: column; }
 
 button { font-family: inherit; cursor: pointer; }
 input, select, textarea { font-family: inherit; }
 
-/* ── Floating Cylinder Frame for Pages ── */
-.cylinder-page-frame {
-  margin: 16px 20px 20px 20px;
-  height: calc(100% - 36px);
-  background: var(--bg-card);
-  border-radius: 28px;
-  border: 1px solid var(--border-color);
-  box-shadow: 
-    0 24px 60px rgba(0, 0, 0, 0.5),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.12),
-    inset 0 -4px 16px rgba(0, 0, 0, 0.4);
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* Metallic Cylindrical Specular Glow Highlight */
-.cylinder-page-frame::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, transparent, var(--accent-color), rgba(255, 255, 255, 0.5), var(--accent-color), transparent);
-  opacity: 0.85;
-  z-index: 10;
-  pointer-events: none;
-}
-
-/* Fast GPU-composited Page Entrance Animation */
-@keyframes cylinderPageEnter {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-.page-container {
-  animation: cylinderPageEnter 0.14s ease-out forwards;
-  will-change: transform, opacity;
+.cylinder-page-frame, .page-container {
   height: 100%;
   width: 100%;
-  overflow: hidden;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* ── Lightweight Interactions ── */
-button, .nav-item-btn, .clickable, .quick-action-item, .alert-chip {
-  transition: transform 0.12s ease-out, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--active-text) !important;
+  outline-offset: 2px;
 }
 
-/* Hover lift effect */
-.nav-item-btn:hover:not(.nav-item-active) {
-  background: var(--bg-hover) !important;
-  color: var(--text-primary) !important;
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-/* Crisp press feedback */
-button:active, .nav-item-btn:active, .clickable:active, .alert-chip:active {
-  transform: scale(0.96);
+.lucide { width: 18px; height: 18px; stroke-width: 1.75; flex-shrink: 0; vertical-align: middle; }
+.brew-toast { background: var(--bg-card) !important; color: var(--text-primary) !important; border: 1px solid var(--border-dark); border-radius: var(--radius) !important; font-size: var(--type-14); box-shadow: none !important; }
+
+@media (width < 768px) {
+  input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea {
+    font-size: var(--type-16) !important;
+  }
 }
 
-.nav-item-active {
-  box-shadow: 0 6px 20px var(--accent-glow-shadow) !important;
-  transform: scale(1.03);
-}
-
-.brand-logo-container:hover .brand-logo-icon {
-  transform: rotate(15deg) scale(1.15);
-}
-
-.alert-chip:hover {
-  transform: translateY(-3px) scale(1.06);
-}
-
-.logout-nav-btn:hover {
-  background: rgba(239, 68, 68, 0.15) !important;
-  color: #EF4444 !important;
-  border-color: rgba(239, 68, 68, 0.3) !important;
-  transform: translateY(-2px) scale(1.05);
-}
-
-/* Scrollbar customization */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: var(--border-dark); }
-
-.middle-nav-bar::-webkit-scrollbar { display: none; }
-.middle-nav-bar { -ms-overflow-style: none; scrollbar-width: none; }
-
-.pulse-dot {
-  animation: pulse 1.5s infinite ease-in-out;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.85); }
-}
-
-.quick-action-item {
-  border-radius: 8px;
-}
-.quick-action-item:hover {
-  background: rgba(255, 255, 255, 0.05) !important;
-  transform: translateX(4px);
-}
-
-.import-csv-btn:hover {
-  background: var(--bg-hover) !important;
-  color: var(--text-primary) !important;
-  border-color: var(--accent-color) !important;
-}
-
-.login-input {
-  transition: all 0.25s ease;
-}
-.login-input:focus {
-  border-color: var(--accent-color) !important;
-  box-shadow: 0 0 0 3px var(--accent-focus-shadow);
-}
-
-.login-submit-btn:hover {
-  background: var(--accent-hover) !important;
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px var(--accent-glow-shadow) !important;
-}
-.login-submit-btn:active {
-  transform: translateY(1px);
-}
-
-.logout-sidebar-btn:hover {
-  background: rgba(239, 68, 68, 0.12) !important;
-  color: #EF4444 !important;
-}
-
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.1; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ── Responsive Layout Utilities (Desktop / Tablet / Mobile) ── */
@@ -324,13 +247,7 @@ button:active, .nav-item-btn:active, .clickable:active, .alert-chip:active {
 }
 
 @media (max-width: 1024px) {
-  .cylinder-page-frame {
-    margin: 10px 12px 12px 12px;
-    height: calc(100% - 22px);
-    border-radius: 20px;
-  }
-
-  .page-pad {
+.page-pad {
     padding: 20px;
   }
 
@@ -399,13 +316,7 @@ button:active, .nav-item-btn:active, .clickable:active, .alert-chip:active {
 }
 
 @media (max-width: 640px) {
-  .cylinder-page-frame {
-    margin: 6px;
-    height: calc(100% - 12px);
-    border-radius: 16px;
-  }
-
-  .page-pad {
+.page-pad {
     padding: 14px;
   }
 

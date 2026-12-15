@@ -1,3 +1,6 @@
+import StoredIcon from "../components/StoredIcon";
+import { Download as UIDownload, FlaskConical as UIFlaskConical, Image as UIImage, Smartphone as UISmartphone, TriangleAlert as UITriangleAlert, Utensils as UIUtensils } from "lucide-react";
+import { EmptyState, Skeleton } from "../components/UI";
 import { useEffect, useState } from "react";
 import {
   API_URL, getCafeId, getMenuItems, getMenuCategories, getMenuQRUrl, createMenuItem, updateMenuItem,
@@ -11,9 +14,11 @@ const BLANK = {
   category_id: "", is_available: 1, ingredients: []
 };
 
-const EMOJI_CATEGORIES = ["☕", "🍵", "🧃", "🍕", "🥪", "🍰", "🧁", "🍩", "🥗", "🍜"];
+const CATEGORY_ICONS = [["☕", "Coffee"], ["🍵", "Tea"], ["🧃", "Juice"], ["🍕", "Pizza"], ["🥪", "Sandwich"], ["🍰", "Cake"], ["🧁", "Cupcake"], ["🍩", "Donut"], ["🥗", "Salad"], ["🍜", "Soup"]];
 
 export default function MenuManagement({ settings }) {
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [inventory, setInventory] = useState([]);
@@ -38,7 +43,7 @@ export default function MenuManagement({ settings }) {
   };
 
   useEffect(() => {
-    load();
+    load().catch(() => setLoadError(true)).finally(() => setLoading(false));
     getMenuQRUrl(cafeId).then(res => {
       if (res?.url) setQrUrl(res.url);
     }).catch(() => {});
@@ -133,7 +138,7 @@ export default function MenuManagement({ settings }) {
             border: `1px solid ${activeCategory === "all" ? "var(--accent-color)" : "var(--border-color)"}`,
             background: activeCategory === "all" ? "rgba(249,115,22,0.12)" : "var(--bg-card)",
             color: activeCategory === "all" ? "var(--accent-color)" : "var(--text-secondary)",
-            fontWeight: 600, fontSize: 13
+            fontWeight: 600, fontSize: 14
           }}>All Items</button>
           {categories.map(cat => (
             <button key={cat.id} onClick={() => setActiveCategory(String(cat.id))} style={{
@@ -141,41 +146,41 @@ export default function MenuManagement({ settings }) {
               border: `1px solid ${activeCategory === String(cat.id) ? "var(--accent-color)" : "var(--border-color)"}`,
               background: activeCategory === String(cat.id) ? "rgba(249,115,22,0.12)" : "var(--bg-card)",
               color: activeCategory === String(cat.id) ? "var(--accent-color)" : "var(--text-secondary)",
-              fontWeight: 600, fontSize: 13
-            }}>{cat.icon} {cat.name}</button>
+              fontWeight: 600, fontSize: 14
+            }}><StoredIcon value={cat.icon} /> {cat.name}</button>
           ))}
           <button onClick={() => setCatModal(true)} style={{
             padding: "8px 16px", borderRadius: 10, border: "1px dashed var(--border-color)",
-            background: "transparent", color: "#5A5E68", fontWeight: 600, fontSize: 13
+            background: "transparent", color: "var(--text-secondary)", fontWeight: 600, fontSize: 14
           }}>+ Category</button>
         </div>
         <button onClick={() => setQrModal(true)} style={{
           background: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border-color)",
-          padding: "10px 18px", borderRadius: 10, fontWeight: 700, fontSize: 13
-        }}>📱 QR Code</button>
+          padding: "10px 18px", borderRadius: 10, fontWeight: 700, fontSize: 14
+        }}><UISmartphone aria-hidden="true" /> QR Code</button>
         <button onClick={openAdd} style={{
-          background: "var(--accent-color)", color: "#fff", border: "none",
+          background: "var(--accent-color)", color: "var(--accent-ink)", border: "none",
           padding: "10px 20px", borderRadius: 10, fontWeight: 700, fontSize: 14
         }}>+ Add Item</button>
       </div>
 
-      {filtered.length === 0 ? (
-        <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 60, textAlign: "center", color: "#5A5E68" }}>
+      {loading ? <Skeleton label="Loading menu management" /> : loadError ? <EmptyState title="Could not load menu items" error /> : filtered.length === 0 ? (
+        <div style={{ background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)", padding: 60, textAlign: "center", color: "var(--text-secondary)" }}>
           No menu items yet. Add your first item!
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 }}>
           {filtered.map(item => (
             <div key={item.id} style={{
-              background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)",
+              background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)",
               overflow: "hidden", opacity: item.is_available ? 1 : 0.6
             }}>
               <div style={{
                 height: 160, background: item.image_url ? `url(${item.image_url}) center/cover` : "var(--bg-hover)",
                 display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 48, position: "relative"
+                fontSize: 28, position: "relative"
               }}>
-                {!item.image_url && "🍽️"}
+                {!item.image_url && <UIUtensils aria-hidden="true" />}
                 {!item.is_available && (
                   <div style={{
                     position: "absolute", inset: 0, background: "rgba(0,0,0,0.6)",
@@ -187,42 +192,42 @@ export default function MenuManagement({ settings }) {
                   <div style={{
                     position: "absolute", top: 10, left: 10,
                     background: "rgba(0,0,0,0.7)", color: "#fff",
-                    padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600
-                  }}>{item.category.icon} {item.category.name}</div>
+                    padding: "3px 10px", borderRadius: 8, fontSize: 12, fontWeight: 600
+                  }}><StoredIcon value={item.category.icon} /> {item.category.name}</div>
                 )}
               </div>
 
               <div style={{ padding: 16 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
-                  <div style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)" }}>{item.name}</div>
+                  <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>{item.name}</div>
                   <div style={{ fontWeight: 700, fontSize: 16, color: "var(--accent-color)" }}>{settings?.currency_symbol || "₹"}{item.price}</div>
                 </div>
                 {item.description && (
-                  <div style={{ fontSize: 12, color: "#5A5E68", marginBottom: 8, lineHeight: 1.5 }}>
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 8, lineHeight: 1.5 }}>
                     {item.description.length > 60 ? item.description.slice(0, 60) + "…" : item.description}
                   </div>
                 )}
                 {(!item.ingredients || item.ingredients.length === 0) ? (
                   <div style={{
                     background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.3)",
-                    color: "#F59E0B", padding: "4px 10px", borderRadius: 8, fontSize: 11,
+                    color: "var(--status-warning)", padding: "4px 10px", borderRadius: 8, fontSize: 12,
                     fontWeight: 600, marginBottom: 10, display: "flex", alignItems: "center", gap: 6
                   }}>
-                    ⚠️ No ingredients linked!
+                    <UITriangleAlert aria-hidden="true" /> No ingredients linked!
                   </div>
                 ) : (
-                  <div style={{ fontSize: 11, color: "var(--text-secondary)", marginBottom: 10 }}>
-                    🧪 {item.ingredients.length} ingredient{item.ingredients.length > 1 ? "s" : ""} linked
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 10 }}>
+                    <UIFlaskConical aria-hidden="true" /> {item.ingredients.length} ingredient{item.ingredients.length > 1 ? "s" : ""} linked
                   </div>
                 )}
                 <div style={{ display: "flex", gap: 8 }}>
                   <button onClick={() => openEdit(item)} style={{
                     flex: 1, padding: "7px", borderRadius: 8, border: "1px solid var(--border-color)",
-                    background: "var(--bg-input)", fontSize: 12, color: "#3B82F6", fontWeight: 600
+                    background: "var(--bg-input)", fontSize: 12, color: "var(--status-info)", fontWeight: 600
                   }}>Edit</button>
                   <button onClick={() => handleDelete(item.id, item.name)} style={{
                     flex: 1, padding: "7px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.3)",
-                    background: "rgba(239,68,68,0.1)", fontSize: 12, color: "#EF4444", fontWeight: 600
+                    background: "rgba(239,68,68,0.1)", fontSize: 12, color: "var(--status-danger)", fontWeight: 600
                   }}>Delete</button>
                 </div>
               </div>
@@ -235,12 +240,12 @@ export default function MenuManagement({ settings }) {
         <Modal title={editId ? "Edit Menu Item" : "Add Menu Item"} onClose={() => setModal(null)} width={520}>
           <Field label="Item Name"><Input value={form.name} onChange={e => f("name", e.target.value)} placeholder="e.g. Cappuccino" /></Field>
           <Field label="Description"><Input value={form.description} onChange={e => f("description", e.target.value)} placeholder="Short description…" /></Field>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <Field label={`Price (${settings?.currency_symbol || "₹"})`}><Input type="number" value={form.price} onChange={e => f("price", e.target.value)} placeholder="0" /></Field>
             <Field label="Category">
               <Select value={form.category_id} onChange={e => f("category_id", e.target.value)}>
                 <option value="">No category</option>
-                {categories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                {categories.map(c => <option key={c.id} value={c.id}> {c.name}</option>)}
               </Select>
             </Field>
           </div>
@@ -250,13 +255,13 @@ export default function MenuManagement({ settings }) {
               {/* Local File Upload Button */}
               <div style={{ display: "flex", gap: 10 }}>
                 <label style={{
-                  flex: 1, padding: "14px 18px", borderRadius: 12,
+                  flex: 1, padding: "14px 18px", borderRadius: 8,
                   border: "2px dashed var(--accent-color)", background: "rgba(249,115,22,0.06)",
                   color: "var(--text-primary)", cursor: "pointer", display: "flex",
                   alignItems: "center", justifyContent: "center", gap: 10,
-                  fontSize: 13, fontWeight: 700, transition: "all 0.2s"
+                  fontSize: 14, fontWeight: 700, transition: "all 0.2s"
                 }}>
-                  <span style={{ fontSize: 20 }}>🖼️</span>
+                  <span style={{ fontSize: 20 }}><UIImage aria-hidden="true" /></span>
                   <span>Choose Photo from Computer / Local Storage</span>
                   <input
                     type="file"
@@ -283,8 +288,8 @@ export default function MenuManagement({ settings }) {
 
               {/* OR Web URL Paste */}
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Or Web URL:</span>
-                <input
+                <span style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Or Web URL:</span>
+                <input aria-label="https://example.com/photo.jpg"
                   type="text"
                   value={form.image_url || ""}
                   onChange={e => f("image_url", e.target.value)}
@@ -301,7 +306,7 @@ export default function MenuManagement({ settings }) {
               {form.image_url ? (
                 <div style={{
                   display: "flex", alignItems: "center", gap: 14,
-                  background: "var(--bg-input)", padding: 12, borderRadius: 12,
+                  background: "var(--bg-input)", padding: 12, borderRadius: 8,
                   border: "1px solid var(--border-color)"
                 }}>
                   <img
@@ -311,8 +316,8 @@ export default function MenuManagement({ settings }) {
                     onError={(e) => { e.target.src = "https://via.placeholder.com/64?text=Error"; }}
                   />
                   <div style={{ flex: 1, overflow: "hidden" }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>Photo Selected</div>
-                    <div style={{ fontSize: 11, color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 2 }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)" }}>Photo Selected</div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 2 }}>
                       {form.image_url.startsWith("data:") ? "Local File (Base64)" : form.image_url}
                     </div>
                   </div>
@@ -321,7 +326,7 @@ export default function MenuManagement({ settings }) {
                     onClick={() => f("image_url", "")}
                     style={{
                       background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.3)",
-                      color: "#EF4444", padding: "6px 12px", borderRadius: 8, fontSize: 12,
+                      color: "var(--status-danger)", padding: "6px 12px", borderRadius: 8, fontSize: 12,
                       fontWeight: 700, cursor: "pointer"
                     }}
                   >
@@ -341,7 +346,7 @@ export default function MenuManagement({ settings }) {
 
           <div style={{ marginBottom: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <label style={{ fontSize: 11, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+              <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                 Ingredients (links to inventory)
               </label>
               <button onClick={addIngredient} style={{
@@ -356,9 +361,9 @@ export default function MenuManagement({ settings }) {
                   {inventory.map(i => <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}
                 </Select>
                 <Input type="number" placeholder="Qty" value={ing.quantity_used} onChange={e => updateIngredient(idx, "quantity_used", parseFloat(e.target.value))} />
-                <button onClick={() => removeIngredient(idx)} style={{
+                <button aria-label="Remove" data-icon-only="" onClick={() => removeIngredient(idx)} style={{
                   border: "1px solid rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.1)",
-                  borderRadius: 8, color: "#EF4444", fontWeight: 700, fontSize: 16
+                  borderRadius: 8, color: "var(--status-danger)", fontWeight: 700, fontSize: 16
                 }}>×</button>
               </div>
             ))}
@@ -373,12 +378,12 @@ export default function MenuManagement({ settings }) {
           <Field label="Category Name"><Input value={catForm.name} onChange={e => setCatForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Hot Beverages" /></Field>
           <Field label="Icon">
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {EMOJI_CATEGORIES.map(emoji => (
-                <button key={emoji} onClick={() => setCatForm(p => ({ ...p, icon: emoji }))} style={{
+              {CATEGORY_ICONS.map(([emoji, label]) => (
+                <button key={emoji} aria-label={label} aria-pressed={catForm.icon === emoji} data-icon-only="" onClick={() => setCatForm(p => ({ ...p, icon: emoji }))} style={{
                   width: 40, height: 40, borderRadius: 10, fontSize: 20,
                   border: `2px solid ${catForm.icon === emoji ? "var(--accent-color)" : "var(--border-color)"}`,
                   background: catForm.icon === emoji ? "rgba(249,115,22,0.12)" : "var(--bg-input)"
-                }}>{emoji}</button>
+                }}><StoredIcon value={emoji} /></button>
               ))}
             </div>
           </Field>
@@ -387,21 +392,21 @@ export default function MenuManagement({ settings }) {
       )}
 
       {qrModal && (
-        <Modal title="📱 Table QR Code" onClose={() => setQrModal(false)} width={400}>
+        <Modal title="Table QR Code" onClose={() => setQrModal(false)} width={400}>
           <div style={{ textAlign: "center", padding: "20px 0" }}>
-            <div style={{ background: "#fff", display: "inline-block", padding: 12, borderRadius: 12 }}>
+            <div style={{ background: "#fff", display: "inline-block", padding: 12, borderRadius: 8 }}>
               <img src={`${API_URL}/menu/qr/${cafeId}`} alt="QR Code" style={{ width: 250, height: 250, display: "block" }} />
             </div>
-            <div style={{ marginTop: 16, fontSize: 13, color: "var(--text-secondary)" }}>
+            <div style={{ marginTop: 16, fontSize: 14, color: "var(--text-secondary)" }}>
               Customers scan this to view your menu and place orders
             </div>
-            <div style={{ marginTop: 8, fontSize: 12, color: "#5A5E68", background: "var(--bg-input)", border: "1px solid var(--border-color)", padding: "8px 12px", borderRadius: 8 }}>
+            <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)", background: "var(--bg-input)", border: "1px solid var(--border-color)", padding: "8px 12px", borderRadius: 8 }}>
               {qrUrl}
             </div>
             <button onClick={() => window.open(`${API_URL}/menu/qr/${cafeId}`)} style={{
-              marginTop: 16, background: "var(--accent-color)", color: "#fff", border: "none",
+              marginTop: 16, background: "var(--accent-color)", color: "var(--accent-ink)", border: "none",
               padding: "10px 24px", borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: "pointer"
-            }}>⬇ Download QR Code</button>
+            }}><UIDownload aria-hidden="true" /> Download QR Code</button>
           </div>
         </Modal>
       )}

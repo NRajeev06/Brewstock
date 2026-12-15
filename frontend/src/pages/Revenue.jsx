@@ -1,3 +1,6 @@
+import { Banknote, Smartphone, CreditCard as UICreditCard, Eye as UIEye, ReceiptText as UIReceiptText, Trophy as UITrophy } from "lucide-react";
+import { ListFilters, ResponsiveRow } from "../components/ResponsiveList";
+import { EmptyState, Skeleton } from "../components/UI";
 import { useEffect, useState, useMemo } from "react";
 import { getRevenueSummary } from "../api";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
@@ -10,10 +13,10 @@ const PERIODS = [
   { id: "all",   label: "All Time" },
 ];
 
-const COLORS = ["var(--accent-color)", "#3B82F6", "#10B981", "#8B5CF6", "#EF4444", "#F59E0B", "#06B6D4", "#EC4899"];
+const COLORS = ["#94A3B8", "#3B82F6", "#10B981", "#8B5CF6", "#EF4444", "#F59E0B", "#06B6D4", "#EC4899"];
 
 const PAYMENT_COLORS = { cash: "#10B981", card: "#3B82F6", upi: "#8B5CF6" };
-const PAYMENT_ICONS  = { cash: "💵", card: "💳", upi: "📱" };
+const PAYMENT_ICONS = { cash: <Banknote aria-hidden="true" />, card: <UICreditCard aria-hidden="true" />, upi: <Smartphone aria-hidden="true" /> };
 
 const tooltipStyle = {
   background: "var(--bg-card)", border: "1px solid var(--border-color)",
@@ -35,6 +38,7 @@ const formatDate = (isoStr) => {
 export default function Revenue({ settings }) {
   const [period, setPeriod] = useState("today");
   const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Filters for completed orders table
@@ -46,9 +50,11 @@ export default function Revenue({ settings }) {
   const [selectedOrder, setSelectedOrder] = useState(null);
 
   const load = (p) => {
+    setLoadError(false);
     setLoading(true);
     getRevenueSummary(p)
       .then(setData)
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   };
 
@@ -98,67 +104,44 @@ export default function Revenue({ settings }) {
           <button key={p.id} onClick={() => setPeriod(p.id)} style={{
             padding: "10px 22px", borderRadius: 10, border: "none", fontWeight: 700, fontSize: 14,
             background: period === p.id ? "var(--accent-color)" : "var(--bg-card)",
-            color: period === p.id ? "#fff" : "var(--text-secondary)",
+            color: period === p.id ? "var(--accent-ink)" : "var(--text-secondary)",
             transition: "all 0.15s"
           }}>{p.label}</button>
         ))}
       </div>
 
-      {loading ? (
-        <div style={{ textAlign: "center", color: "#5A5E68", padding: 80, fontSize: 16 }}>
-          Loading revenue data…
-        </div>
-      ) : !data ? (
-        <div style={{ textAlign: "center", color: "#5A5E68", padding: 80 }}>No data available</div>
-      ) : (
+      {loading ? <Skeleton label="Loading revenue" /> : loadError ? <EmptyState title="Could not load revenue" error /> : !data ? <EmptyState title="No revenue data" /> : (
         <>
-          {/* Stat Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16, marginBottom: 24 }}>
-            {[
-              { label: "Total Revenue",     value: `${currencySymbol}${data.total_revenue.toFixed(0)}`,                    icon: "💰", color: "#10B981", bg: "rgba(16,185,129,0.12)" },
-              { label: "Paid Orders",       value: data.total_orders,                                                      icon: "🧾", color: "var(--accent-color)", bg: "rgba(249,115,22,0.12)" },
-              { label: "Orders Completed",  value: data.completed_orders_count ?? data.total_orders,                      icon: "🎉", color: "#8B5CF6", bg: "rgba(139,92,246,0.12)" },
-              { label: "Average Bill",      value: `${currencySymbol}${data.avg_bill.toFixed(0)}`,                         icon: "📊", color: "#3B82F6", bg: "rgba(59,130,246,0.12)" },
-              { label: "Paid via UPI",      value: `${currencySymbol}${(data.payment_breakdown.upi || 0).toFixed(0)}`,     icon: "📱", color: "#EC4899", bg: "rgba(236,72,153,0.12)" },
-            ].map(c => (
-              <div key={c.label} style={{
-                background: "var(--bg-card)", borderRadius: 16, padding: "20px 24px",
-                border: "1px solid var(--border-color)", display: "flex", alignItems: "center", gap: 16
-              }}>
-                <div style={{
-                  width: 48, height: 48, background: c.bg, borderRadius: 14,
-                  display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0
-                }}>{c.icon}</div>
-                <div>
-                  <div style={{ fontSize: 24, fontWeight: 800, color: c.color }}>{c.value}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>{c.label}</div>
-                </div>
-              </div>
-            ))}
-          </div>
+          <dl className="grid-4 metric-strip">
+            <div><dt>Total revenue</dt><dd>{currencySymbol}{data.total_revenue.toFixed(0)}</dd></div>
+            <div><dt>Paid orders</dt><dd>{data.total_orders}</dd></div>
+            <div><dt>Completed orders</dt><dd>{data.completed_orders_count ?? data.total_orders}</dd></div>
+            <div><dt>Average bill</dt><dd>{currencySymbol}{data.avg_bill.toFixed(0)}</dd></div>
+          </dl>
+          <p className="revenue-upi">Paid via UPI <strong>{currencySymbol}{(data.payment_breakdown.upi || 0).toFixed(0)}</strong></p>
 
           <div className="grid-2" style={{ marginBottom: 20 }}>
 
             {/* Revenue Chart */}
-            <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 24 }}>
-              <div style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)", marginBottom: 20 }}>
+            <div style={{ background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)", padding: 24 }}>
+              <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", marginBottom: 20 }}>
                 {period === "today" ? "Hourly Revenue" : "Daily Revenue"}
               </div>
               {!chartData || chartData.length === 0 ? (
-                <div style={{ textAlign: "center", color: "#5A5E68", padding: 40 }}>
+                <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: 40 }}>
                   No paid orders {period === "today" ? "today" : "in this period"} yet
                 </div>
               ) : (
                 <div style={{ width: "100%", height: 240, minHeight: 240 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData} margin={{ left: 0 }}>
-                      <XAxis dataKey={chartKey} tick={{ fontSize: 11, fill: "#5A5E68" }} />
-                      <YAxis tick={{ fontSize: 11, fill: "#5A5E68" }} />
+                      <XAxis dataKey={chartKey} tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
+                      <YAxis tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                       <Tooltip
                         formatter={(v) => [`${currencySymbol}${v.toFixed(0)}`, "Revenue"]}
                         contentStyle={tooltipStyle}
                       />
-                      <Bar dataKey="revenue" radius={[6, 6, 0, 0]}>
+                      <Bar isAnimationActive={false} dataKey="revenue" radius={[6, 6, 0, 0]}>
                         {chartData.map((_, i) => (
                           <Cell key={i} fill={COLORS[i % COLORS.length]} />
                         ))}
@@ -170,12 +153,12 @@ export default function Revenue({ settings }) {
             </div>
 
             {/* Payment Method Breakdown */}
-            <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 24 }}>
-              <div style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)", marginBottom: 20 }}>
+            <div style={{ background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)", padding: 24 }}>
+              <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", marginBottom: 20 }}>
                 Payment Method Breakdown
               </div>
               {paymentData.length === 0 ? (
-                <div style={{ textAlign: "center", color: "#5A5E68", padding: 40 }}>
+                <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: 40 }}>
                   No payments recorded yet
                 </div>
               ) : (
@@ -183,7 +166,7 @@ export default function Revenue({ settings }) {
                   <div style={{ width: "100%", height: 160, minHeight: 160 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
-                        <Pie
+                        <Pie isAnimationActive={false}
                           data={paymentData}
                           dataKey="value"
                           nameKey="name"
@@ -204,8 +187,8 @@ export default function Revenue({ settings }) {
                     {["cash", "card", "upi"].map(method => (
                       <div key={method} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <div style={{ width: 10, height: 10, borderRadius: "50%", background: PAYMENT_COLORS[method] }} />
-                          <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                          <div style={{ width: 10, height: 10, borderRadius: 8, background: PAYMENT_COLORS[method] }} />
+                          <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>
                             {PAYMENT_ICONS[method]} {method.toUpperCase()}
                           </span>
                         </div>
@@ -221,12 +204,12 @@ export default function Revenue({ settings }) {
           </div>
 
           {/* Top Selling Items */}
-          <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 24, marginBottom: 20 }}>
-            <div style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)", marginBottom: 20 }}>
-              🏆 Top Selling Items
+          <div style={{ background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)", padding: 24, marginBottom: 20 }}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", marginBottom: 20 }}>
+              <UITrophy aria-hidden="true" /> Top Selling Items
             </div>
             {data.top_items.length === 0 ? (
-              <div style={{ textAlign: "center", color: "#5A5E68", padding: 40 }}>
+              <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: 40 }}>
                 No sales data yet
               </div>
             ) : (
@@ -236,10 +219,10 @@ export default function Revenue({ settings }) {
                 <div style={{ width: "100%", height: 240, minHeight: 240 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={data.top_items} layout="vertical" margin={{ left: 10 }}>
-                      <XAxis type="number" tick={{ fontSize: 11, fill: "#5A5E68" }} />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                       <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} width={100} />
                       <Tooltip formatter={(v) => [`${currencySymbol}${v.toFixed(0)}`, "Revenue"]} contentStyle={tooltipStyle} />
-                      <Bar dataKey="revenue" radius={[0, 6, 6, 0]}>
+                      <Bar isAnimationActive={false} dataKey="revenue" radius={[0, 6, 6, 0]}>
                         {data.top_items.map((_, i) => (
                           <Cell key={i} fill={COLORS[i % COLORS.length]} />
                         ))}
@@ -251,9 +234,9 @@ export default function Revenue({ settings }) {
                 {/* Table */}
                 <div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: "8px 16px", marginBottom: 8 }}>
-                    <span style={{ fontSize: 11, color: "#5A5E68", fontWeight: 600, textTransform: "uppercase" }}>Item</span>
-                    <span style={{ fontSize: 11, color: "#5A5E68", fontWeight: 600, textTransform: "uppercase" }}>Qty</span>
-                    <span style={{ fontSize: 11, color: "#5A5E68", fontWeight: 600, textTransform: "uppercase" }}>Revenue</span>
+                    <span style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Item</span>
+                    <span style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Qty</span>
+                    <span style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Revenue</span>
                   </div>
                   {data.top_items.map((item, i) => (
                     <div key={item.name} style={{
@@ -262,11 +245,11 @@ export default function Revenue({ settings }) {
                       alignItems: "center"
                     }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <div style={{ width: 8, height: 8, borderRadius: "50%", background: COLORS[i % COLORS.length], flexShrink: 0 }} />
-                        <span style={{ color: "var(--text-primary)", fontSize: 13, fontWeight: 500 }}>{item.name}</span>
+                        <div style={{ width: 8, height: 8, borderRadius: 8, background: COLORS[i % COLORS.length], flexShrink: 0 }} />
+                        <span style={{ color: "var(--text-primary)", fontSize: 14, fontWeight: 500 }}>{item.name}</span>
                       </div>
-                      <span style={{ color: "var(--text-secondary)", fontSize: 13, textAlign: "right" }}>{item.qty}</span>
-                      <span style={{ color: "#10B981", fontSize: 14, fontWeight: 700, textAlign: "right" }}>{currencySymbol}{item.revenue.toFixed(0)}</span>
+                      <span style={{ color: "var(--text-secondary)", fontSize: 14, textAlign: "right" }}>{item.qty}</span>
+                      <span style={{ color: "var(--status-success)", fontSize: 14, fontWeight: 700, textAlign: "right" }}>{currencySymbol}{item.revenue.toFixed(0)}</span>
                     </div>
                   ))}
                 </div>
@@ -275,14 +258,14 @@ export default function Revenue({ settings }) {
           </div>
 
           {/* 🧾 Orders Completed & Details Section */}
-          <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 24 }}>
+          <div style={{ background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)", padding: 24 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16, marginBottom: 20 }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: 8 }}>
-                  🧾 Completed Orders & Details
+                  <UIReceiptText aria-hidden="true" /> Completed Orders & Details
                   <span style={{
-                    fontSize: 12, padding: "2px 10px", borderRadius: 12,
-                    background: "rgba(139,92,246,0.15)", color: "#8B5CF6", fontWeight: 700
+                    fontSize: 12, padding: "2px 10px", borderRadius: 8,
+                    background: "rgba(139,92,246,0.15)", color: "var(--status-info)", fontWeight: 700
                   }}>
                     {completedOrders.length} {completedOrders.length === 1 ? "Order" : "Orders"}
                   </span>
@@ -293,68 +276,68 @@ export default function Revenue({ settings }) {
               </div>
 
               {/* Filters */}
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <ListFilters>
                 {/* Search */}
-                <input
+                <input aria-label="Search order #, customer, item"
                   type="text"
                   placeholder="Search order #, customer, item…"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
                     padding: "8px 14px", borderRadius: 10, border: "1px solid var(--border-color)",
-                    background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, outline: "none",
+                    background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14, outline: "none",
                     minWidth: 200
                   }}
                 />
 
                 {/* Payment filter */}
                 <select
-                  value={paymentFilter}
+                  aria-label="Payment method" value={paymentFilter}
                   onChange={(e) => setPaymentFilter(e.target.value)}
                   style={{
                     padding: "8px 12px", borderRadius: 10, border: "1px solid var(--border-color)",
-                    background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, outline: "none"
+                    background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14, outline: "none"
                   }}
                 >
                   <option value="all">All Payment Methods</option>
-                  <option value="cash">💵 Cash</option>
-                  <option value="card">💳 Card</option>
-                  <option value="upi">📱 UPI</option>
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="upi">UPI</option>
                 </select>
 
                 {/* Status filter */}
                 <select
-                  value={statusFilter}
+                  aria-label="Order status" value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
                   style={{
                     padding: "8px 12px", borderRadius: 10, border: "1px solid var(--border-color)",
-                    background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, outline: "none"
+                    background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14, outline: "none"
                   }}
                 >
                   <option value="all">All Order Status</option>
                   <option value="completed">Completed</option>
                   <option value="paid">Paid</option>
                 </select>
-              </div>
+              </ListFilters>
             </div>
 
             {completedOrders.length === 0 ? (
-              <div style={{ textAlign: "center", color: "#5A5E68", padding: 40, fontSize: 14 }}>
+              <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: 40, fontSize: 14 }}>
                 No completed orders found for this period matching your filter.
               </div>
             ) : (
               <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 13 }}>
+                <table className="revenue-orders-table responsive-list" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 14 }}>
                   <thead>
-                    <tr style={{ borderBottom: "1px solid var(--border-color)", color: "var(--text-secondary)", fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5 }}>
-                      <th style={{ padding: "12px 14px" }}>Order ID</th>
-                      <th style={{ padding: "12px 14px" }}>Date & Time</th>
-                      <th style={{ padding: "12px 14px" }}>Customer / Table</th>
-                      <th style={{ padding: "12px 14px" }}>Items Summary</th>
-                      <th style={{ padding: "12px 14px" }}>Payment Method</th>
-                      <th style={{ padding: "12px 14px" }}>Status</th>
-                      <th style={{ padding: "12px 14px", textAlign: "right" }}>Total Amount</th>
-                      <th style={{ padding: "12px 14px", textAlign: "center" }}>Action</th>
+                    <tr style={{ borderBottom: "1px solid var(--border-color)", color: "var(--text-secondary)", fontSize: 12, textTransform: "uppercase", letterSpacing: 0.5 }}>
+                      <th scope="col" style={{ padding: "12px 14px" }}>Order ID</th>
+                      <th scope="col" style={{ padding: "12px 14px" }}>Date & Time</th>
+                      <th scope="col" style={{ padding: "12px 14px" }}>Customer / Table</th>
+                      <th scope="col" style={{ padding: "12px 14px" }}>Items Summary</th>
+                      <th scope="col" style={{ padding: "12px 14px" }}>Payment Method</th>
+                      <th scope="col" style={{ padding: "12px 14px" }}>Status</th>
+                      <th scope="col" style={{ padding: "12px 14px", textAlign: "right" }}>Total Amount</th>
+                      <th scope="col" style={{ padding: "12px 14px", textAlign: "center" }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -363,7 +346,7 @@ export default function Revenue({ settings }) {
                       const displaySummary = itemsSummary.length > 35 ? itemsSummary.slice(0, 35) + "…" : itemsSummary;
                       
                       return (
-                        <tr key={order.id} style={{ borderBottom: "1px solid var(--border-color)", transition: "background 0.15s" }}>
+                        <ResponsiveRow key={order.id} columns={["Order", "Date", "Customer / table", "Items", "Payment", "Status", "Total", "Actions"]} summary={[0, 2, 6, 7]} numeric={[6]} style={{ borderBottom: "1px solid var(--border-color)", transition: "background 0.15s" }}>
                           <td style={{ padding: "12px 14px", fontWeight: 700, color: "var(--accent-color)" }}>
                             #{order.id}
                           </td>
@@ -372,7 +355,7 @@ export default function Revenue({ settings }) {
                           </td>
                           <td style={{ padding: "12px 14px", color: "var(--text-primary)", fontWeight: 500 }}>
                             {order.customer_name}
-                            <span style={{ fontSize: 11, color: "var(--text-secondary)", marginLeft: 6 }}>
+                            <span style={{ fontSize: 12, color: "var(--text-secondary)", marginLeft: 6 }}>
                               ({order.table_number !== "N/A" ? `Table ${order.table_number}` : "Takeaway"})
                             </span>
                           </td>
@@ -383,23 +366,23 @@ export default function Revenue({ settings }) {
                             <span style={{
                               display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 8,
                               background: PAYMENT_COLORS[order.payment_method?.toLowerCase()] ? `${PAYMENT_COLORS[order.payment_method.toLowerCase()]}1A` : "rgba(255,255,255,0.08)",
-                              color: PAYMENT_COLORS[order.payment_method?.toLowerCase()] || "var(--text-primary)",
+                              color: "var(--text-primary)",
                               fontWeight: 600, fontSize: 12
                             }}>
-                              {PAYMENT_ICONS[order.payment_method?.toLowerCase()] || "💳"} {order.payment_method ? order.payment_method.toUpperCase() : "N/A"}
+                              {PAYMENT_ICONS[order.payment_method?.toLowerCase()] || <UICreditCard aria-hidden="true" />} {order.payment_method ? order.payment_method.toUpperCase() : "N/A"}
                             </span>
                           </td>
                           <td style={{ padding: "12px 14px" }}>
                             <span style={{
                               display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 8,
                               background: order.status === "completed" ? "rgba(139,92,246,0.15)" : "rgba(16,185,129,0.15)",
-                              color: order.status === "completed" ? "#8B5CF6" : "#10B981",
+                              color: order.status === "completed" ? "var(--status-info)" : "var(--status-success)",
                               fontWeight: 600, fontSize: 12
                             }}>
-                              {order.status === "completed" ? "🎉 Completed" : "✅ Paid"}
+                              {order.status === "completed" ? "Completed" : "Paid"}
                             </span>
                           </td>
-                          <td style={{ padding: "12px 14px", textAlign: "right", fontWeight: 700, color: "#10B981" }}>
+                          <td style={{ padding: "12px 14px", textAlign: "right", fontWeight: 700, color: "var(--status-success)" }}>
                             {currencySymbol}{order.total_amount.toFixed(2)}
                           </td>
                           <td style={{ padding: "12px 14px", textAlign: "center" }}>
@@ -411,10 +394,10 @@ export default function Revenue({ settings }) {
                                 transition: "all 0.15s"
                               }}
                             >
-                              👁️ Details
+                              <UIEye aria-hidden="true" /> Details
                             </button>
                           </td>
-                        </tr>
+                        </ResponsiveRow>
                       );
                     })}
                   </tbody>
@@ -437,7 +420,7 @@ export default function Revenue({ settings }) {
             {/* Header badges */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: 14, borderBottom: "1px solid var(--border-color)" }}>
               <div>
-                <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-primary)" }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--text-primary)" }}>
                   Order #{selectedOrder.id}
                 </div>
                 <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
@@ -448,13 +431,13 @@ export default function Revenue({ settings }) {
                 <span style={{
                   padding: "4px 12px", borderRadius: 10, fontSize: 12, fontWeight: 700,
                   background: selectedOrder.status === "completed" ? "rgba(139,92,246,0.15)" : "rgba(16,185,129,0.15)",
-                  color: selectedOrder.status === "completed" ? "#8B5CF6" : "#10B981"
+                  color: selectedOrder.status === "completed" ? "var(--status-info)" : "var(--status-success)"
                 }}>
                   {selectedOrder.status.toUpperCase()}
                 </span>
                 <span style={{
                   padding: "4px 12px", borderRadius: 10, fontSize: 12, fontWeight: 700,
-                  background: "rgba(16,185,129,0.15)", color: "#10B981"
+                  background: "rgba(16,185,129,0.15)", color: "var(--status-success)"
                 }}>
                   {selectedOrder.payment_status.toUpperCase()}
                 </span>
@@ -462,25 +445,25 @@ export default function Revenue({ settings }) {
             </div>
 
             {/* Info Grid */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, background: "var(--bg-input)", padding: 14, borderRadius: 12 }}>
+            <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, background: "var(--bg-input)", padding: 14, borderRadius: 8 }}>
               <div>
-                <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Customer</div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Customer</div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>{selectedOrder.customer_name}</div>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Table / Location</div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Table / Location</div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>
                   {selectedOrder.table_number !== "N/A" ? `Table ${selectedOrder.table_number}` : "Takeaway"}
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Payment Method</div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Payment Method</div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>
-                  {PAYMENT_ICONS[selectedOrder.payment_method?.toLowerCase()] || "💳"} {selectedOrder.payment_method ? selectedOrder.payment_method.toUpperCase() : "N/A"}
+                  {PAYMENT_ICONS[selectedOrder.payment_method?.toLowerCase()] || <UICreditCard aria-hidden="true" />} {selectedOrder.payment_method ? selectedOrder.payment_method.toUpperCase() : "N/A"}
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Paid Timestamp</div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600, textTransform: "uppercase" }}>Paid Timestamp</div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>
                   {formatDate(selectedOrder.paid_at || selectedOrder.created_at)}
                 </div>
@@ -492,14 +475,14 @@ export default function Revenue({ settings }) {
               <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 8 }}>
                 Items Ordered ({selectedOrder.items.reduce((acc, i) => acc + i.quantity, 0)})
               </div>
-              <div style={{ border: "1px solid var(--border-color)", borderRadius: 12, overflow: "hidden" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 13 }}>
+              <div style={{ border: "1px solid var(--border-color)", borderRadius: 8, overflow: "hidden" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 14 }}>
                   <thead>
-                    <tr style={{ background: "var(--bg-input)", color: "var(--text-secondary)", fontSize: 11, textTransform: "uppercase" }}>
-                      <th style={{ padding: "10px 14px" }}>Item Name</th>
-                      <th style={{ padding: "10px 14px", textAlign: "center" }}>Qty</th>
-                      <th style={{ padding: "10px 14px", textAlign: "right" }}>Price</th>
-                      <th style={{ padding: "10px 14px", textAlign: "right" }}>Subtotal</th>
+                    <tr style={{ background: "var(--bg-input)", color: "var(--text-secondary)", fontSize: 12, textTransform: "uppercase" }}>
+                      <th scope="col" style={{ padding: "10px 14px" }}>Item Name</th>
+                      <th scope="col" style={{ padding: "10px 14px", textAlign: "center" }}>Qty</th>
+                      <th scope="col" style={{ padding: "10px 14px", textAlign: "right" }}>Price</th>
+                      <th scope="col" style={{ padding: "10px 14px", textAlign: "right" }}>Subtotal</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -519,19 +502,19 @@ export default function Revenue({ settings }) {
             {/* Note if present */}
             {selectedOrder.note && (
               <div style={{ background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.2)", borderRadius: 10, padding: 12 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: "#F59E0B", textTransform: "uppercase" }}>Note</div>
-                <div style={{ fontSize: 13, color: "var(--text-primary)", marginTop: 2 }}>{selectedOrder.note}</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--status-warning)", textTransform: "uppercase" }}>Note</div>
+                <div style={{ fontSize: 14, color: "var(--text-primary)", marginTop: 2 }}>{selectedOrder.note}</div>
               </div>
             )}
 
             {/* Total Footer */}
             <div style={{
               display: "flex", justifyContent: "space-between", alignItems: "center",
-              padding: "14px 18px", borderRadius: 12, background: "var(--bg-input)",
+              padding: "14px 18px", borderRadius: 8, background: "var(--bg-input)",
               border: "1px solid var(--border-color)", marginTop: 4
             }}>
               <span style={{ fontSize: 14, fontWeight: 700, color: "var(--text-secondary)" }}>Grand Total</span>
-              <span style={{ fontSize: 20, fontWeight: 800, color: "#10B981" }}>
+              <span style={{ fontSize: 20, fontWeight: 800, color: "var(--status-success)" }}>
                 {currencySymbol}{selectedOrder.total_amount.toFixed(2)}
               </span>
             </div>
@@ -542,7 +525,7 @@ export default function Revenue({ settings }) {
                 onClick={() => setSelectedOrder(null)}
                 style={{
                   padding: "10px 24px", borderRadius: 10, border: "none",
-                  background: "var(--accent-color)", color: "#fff", fontWeight: 700, fontSize: 14
+                  background: "var(--accent-color)", color: "var(--accent-ink)", fontWeight: 700, fontSize: 14
                 }}
               >
                 Close

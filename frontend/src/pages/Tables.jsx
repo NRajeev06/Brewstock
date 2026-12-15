@@ -1,18 +1,22 @@
+import { UserRound as UIUserRound, X as UIX } from "lucide-react";
+import { Button, EmptyState, Skeleton } from "../components/UI";
 import { useEffect, useState } from "react";
 import { getTables, createTable, updateTable, deleteTable } from "../api";
 import Modal, { Field, Input, Select, ModalButtons } from "../components/Modal";
 import toast from "react-hot-toast";
 
 const STATUS_STYLE = {
-  available: { bg: "rgba(16,185,129,0.12)", border: "#10B981", text: "#10B981", label: "Available" },
-  occupied:  { bg: "rgba(239,68,68,0.12)",  border: "#EF4444", text: "#EF4444", label: "Occupied" },
-  reserved:  { bg: "rgba(245,158,11,0.12)", border: "#F59E0B", text: "#F59E0B", label: "Reserved" },
+  available: { bg: "rgba(16,185,129,0.12)", border: "#10B981", text: "var(--status-success)", label: "Available" },
+  occupied:  { bg: "rgba(239,68,68,0.12)",  border: "#EF4444", text: "var(--status-danger)", label: "Occupied" },
+  reserved:  { bg: "rgba(245,158,11,0.12)", border: "#F59E0B", text: "var(--status-warning)", label: "Reserved" },
 };
 
 const BLANK = { name: "", capacity: 4 };
 const RESERVE_BLANK = { reserved_name: "", reserved_phone: "", reserved_time: "" };
 
 export default function Tables() {
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [tables, setTables] = useState([]);
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState(BLANK);
@@ -20,7 +24,10 @@ export default function Tables() {
   const [reserveForm, setReserveForm] = useState(RESERVE_BLANK);
   const [saving, setSaving] = useState(false);
 
-  const load = () => getTables().then(setTables);
+  const load = () => {
+    setLoadError(false);
+    return getTables().then(setTables).catch(() => setLoadError(true)).finally(() => setLoading(false));
+  };
   useEffect(() => { load(); }, []);
 
   useEffect(() => {
@@ -84,61 +91,30 @@ export default function Tables() {
   return (
     <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
 
-      {/* Stats */}
-      <div className="grid-3" style={{ marginBottom: 24 }}>
-        {[
-          { key: "available", icon: "✅" },
-          { key: "occupied",  icon: "🔴" },
-          { key: "reserved",  icon: "🕐" },
-        ].map(s => {
-          const style = STATUS_STYLE[s.key];
-          return (
-            <div key={s.key} style={{
-              background: "var(--bg-card)", borderRadius: 16, border: `1px solid ${style.border}33`,
-              padding: "20px 24px", display: "flex", alignItems: "center", gap: 14
-            }}>
-              <div style={{
-                width: 44, height: 44, background: style.bg, borderRadius: 12,
-                display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20
-              }}>{s.icon}</div>
-              <div>
-                <div style={{ fontSize: 24, fontWeight: 700, color: style.text }}>{counts[s.key]}</div>
-                <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{style.label} Tables</div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 20 }}>
-        <button onClick={() => setModal(true)} style={{
-          background: "var(--accent-color)", color: "#fff", border: "none",
-          padding: "10px 20px", borderRadius: 10, fontWeight: 700, fontSize: 14
-        }}>+ Add Table</button>
+      <div className="section-heading table-toolbar">
+        <dl className="inventory-counts">
+          {Object.entries(counts).map(([status, count]) => <div key={status}><dt>{STATUS_STYLE[status].label}</dt><dd>{count}</dd></div>)}
+        </dl>
+        <Button variant="primary" onClick={() => setModal(true)}>Add table</Button>
       </div>
 
       {/* Table Grid */}
-      {tables.length === 0 ? (
-        <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 60, textAlign: "center", color: "#5A5E68" }}>
-          No tables added yet. Add your first table!
-        </div>
-      ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 16 }}>
+      {loading ? <Skeleton label="Loading tables" /> : loadError ? <EmptyState title="Could not load tables" error /> : tables.length === 0 ? <EmptyState title="No tables yet" /> : (
+        <div className="floor-grid">
           {tables.map(table => {
             const style = STATUS_STYLE[table.status] || STATUS_STYLE.available;
             return (
-              <div key={table.id} style={{
-                background: "var(--bg-card)", borderRadius: 16, border: `2px solid ${style.border}`,
+              <article className="floor-table" key={table.id} style={{
+                background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)",
                 padding: 20, position: "relative"
               }}>
-                <button onClick={() => handleDelete(table.id, table.name)} style={{
+                <button aria-label={`Delete ${table.name}`} data-icon-only="" onClick={() => handleDelete(table.id, table.name)} style={{
                   position: "absolute", top: 10, right: 10, border: "none", background: "none",
-                  color: "#5A5E68", fontSize: 16, cursor: "pointer"
-                }}>✕</button>
+                  color: "var(--text-secondary)", fontSize: 16, cursor: "pointer"
+                }}><UIX aria-hidden="true" /></button>
 
-                <div style={{ fontSize: 36, textAlign: "center", marginBottom: 8 }}>🪑</div>
                 <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", textAlign: "center", marginBottom: 2 }}>{table.name}</div>
-                <div style={{ fontSize: 12, color: "#5A5E68", textAlign: "center", marginBottom: 12 }}>{table.capacity} seats</div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", textAlign: "center", marginBottom: 12 }}>{table.capacity} seats</div>
 
                 <div style={{
                   background: style.bg, color: style.text, padding: "6px 0",
@@ -146,23 +122,23 @@ export default function Tables() {
                 }}>{style.label}</div>
 
                 {table.status === "reserved" && table.reserved_name && (
-                  <div style={{ fontSize: 11, color: "var(--text-secondary)", textAlign: "center", marginBottom: 12 }}>
-                    👤 {table.reserved_name}
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)", textAlign: "center", marginBottom: 12 }}>
+                    <UIUserRound aria-hidden="true" /> {table.reserved_name}
                     {table.reserved_time && <div>{new Date(table.reserved_time).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</div>}
                   </div>
                 )}
 
-                <div style={{ display: "flex", gap: 6 }}>
+                <div className="floor-actions">
                   {["available", "occupied", "reserved"].map(s => (
                     <button key={s} onClick={() => handleStatusChange(table, s)} style={{
-                      flex: 1, padding: "6px 4px", borderRadius: 7, fontSize: 10, fontWeight: 700,
+                      flex: 1, padding: "6px 4px", borderRadius: 7, fontSize: 12, fontWeight: 700,
                       border: `1px solid ${table.status === s ? STATUS_STYLE[s].border : "var(--border-color)"}`,
                       background: table.status === s ? STATUS_STYLE[s].bg : "transparent",
-                      color: table.status === s ? STATUS_STYLE[s].text : "#5A5E68"
-                    }}>{s.slice(0, 4).toUpperCase()}</button>
+                      color: table.status === s ? STATUS_STYLE[s].text : "var(--text-secondary)"
+                    }} aria-pressed={table.status === s}>{STATUS_STYLE[s].label}</button>
                   ))}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>

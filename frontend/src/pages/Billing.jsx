@@ -89,7 +89,7 @@ export default function Billing() {
       </div>
 
       {/* Bills Table */}
-      <div style={{ background: "#fff", borderRadius: 16, border: "1px solid #E7E5E4", overflow: "hidden" }}>
+      <div style={{ background: "#fff", borderRadius: 8, border: "1px solid #E7E5E4", overflow: "hidden" }}>
         {bills.length === 0 ? (
           <div style={{ padding: 60, textAlign: "center", color: "#A8A29E" }}>
             No bills yet. Create your first bill!
@@ -99,7 +99,7 @@ export default function Billing() {
             <thead>
               <tr style={{ background: "#FAFAF9" }}>
                 {["Bill #", "Customer", "Items", "Total", "Date", "Actions"].map(h => (
-                  <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontSize: 11, color: "#A8A29E", fontWeight: 600, textTransform: "uppercase" }}>{h}</th>
+                  <th scope="col" key={h} style={{ padding: "12px 16px", textAlign: "left", fontSize: 12, color: "#A8A29E", fontWeight: 600, textTransform: "uppercase" }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -108,13 +108,13 @@ export default function Billing() {
                 <tr key={bill.id} style={{ borderTop: "1px solid #F5F5F4", background: i % 2 === 0 ? "#fff" : "#FAFAF9" }}>
                   <td style={{ padding: "13px 16px", fontWeight: 700, color: "#D97706" }}>#{bill.id}</td>
                   <td style={{ padding: "13px 16px", fontWeight: 600, fontSize: 14 }}>{bill.customer_name || "Walk-in"}</td>
-                  <td style={{ padding: "13px 16px", color: "#78716C", fontSize: 13 }}>{bill.items?.length || 0} item{bill.items?.length !== 1 ? "s" : ""}</td>
-                  <td style={{ padding: "13px 16px", fontWeight: 700, fontSize: 15, color: "#10B981" }}>${bill.total_amount.toFixed(2)}</td>
-                  <td style={{ padding: "13px 16px", color: "#A8A29E", fontSize: 13 }}>{formatDate(bill.created_at)}</td>
+                  <td style={{ padding: "13px 16px", color: "#78716C", fontSize: 14 }}>{bill.items?.length || 0} item{bill.items?.length !== 1 ? "s" : ""}</td>
+                  <td style={{ padding: "13px 16px", fontWeight: 700, fontSize: 16, color: "var(--status-success)" }}>${bill.total_amount.toFixed(2)}</td>
+                  <td style={{ padding: "13px 16px", color: "#A8A29E", fontSize: 14 }}>{formatDate(bill.created_at)}</td>
                   <td style={{ padding: "13px 16px" }}>
                     <button onClick={() => handleDelete(bill.id)} style={{
                       border: "1px solid #FEE2E2", background: "#FEF2F2",
-                      color: "#EF4444", borderRadius: 8, padding: "5px 12px", fontSize: 12, fontWeight: 600
+                      color: "var(--status-danger)", borderRadius: 8, padding: "5px 12px", fontSize: 12, fontWeight: 600
                     }}>Delete</button>
                   </td>
                 </tr>
@@ -144,30 +144,30 @@ export default function Billing() {
 
           {/* Cart */}
           {cart.length > 0 && (
-            <div style={{ background: "#FAFAF9", borderRadius: 12, padding: 16, marginBottom: 16 }}>
+            <div style={{ background: "#FAFAF9", borderRadius: 8, padding: 16, marginBottom: 16 }}>
               <div style={{ fontSize: 12, fontWeight: 600, color: "#78716C", textTransform: "uppercase", marginBottom: 10 }}>Bill Items</div>
               {cart.map(c => (
                 <div key={c.item_id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                   <div style={{ fontSize: 14, fontWeight: 600, flex: 1 }}>{c.name}</div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <button onClick={() => updateQty(c.item_id, c.quantity - 1)} style={{
+                    <button aria-label="Decrease quantity" data-icon-only="" onClick={() => updateQty(c.item_id, c.quantity - 1)} style={{
                       width: 28, height: 28, borderRadius: 8, border: "1px solid #E7E5E4",
                       background: "#fff", fontWeight: 700, fontSize: 16, color: "#78716C"
                     }}>−</button>
                     <span style={{ fontWeight: 700, minWidth: 30, textAlign: "center" }}>{c.quantity}</span>
-                    <button onClick={() => updateQty(c.item_id, c.quantity + 1)} style={{
+                    <button aria-label="Increase quantity" data-icon-only="" onClick={() => updateQty(c.item_id, c.quantity + 1)} style={{
                       width: 28, height: 28, borderRadius: 8, border: "1px solid #E7E5E4",
                       background: "#fff", fontWeight: 700, fontSize: 16, color: "#78716C"
                     }}>+</button>
-                    <span style={{ minWidth: 60, textAlign: "right", fontWeight: 600, color: "#10B981" }}>
+                    <span style={{ minWidth: 60, textAlign: "right", fontWeight: 600, color: "var(--status-success)" }}>
                       ${(c.quantity * c.unit_price).toFixed(2)}
                     </span>
                   </div>
                 </div>
               ))}
               <div style={{ borderTop: "1px solid #E7E5E4", marginTop: 12, paddingTop: 12, display: "flex", justifyContent: "space-between" }}>
-                <span style={{ fontWeight: 700, fontSize: 15 }}>Total</span>
-                <span style={{ fontWeight: 700, fontSize: 18, color: "#D97706" }}>${total.toFixed(2)}</span>
+                <span style={{ fontWeight: 700, fontSize: 16 }}>Total</span>
+                <span style={{ fontWeight: 700, fontSize: 16, color: "#D97706" }}>${total.toFixed(2)}</span>
               </div>
             </div>
           )}

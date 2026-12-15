@@ -1,3 +1,6 @@
+import StoredIcon from "../components/StoredIcon";
+import { Armchair as UIArmchair, Banknote as UIBanknote, ChartColumn as UIChartColumn, Circle as UICircle, CreditCard as UICreditCard, Package as UIPackage, PartyPopper as UIPartyPopper, Printer as UIPrinter, ShoppingCart as UIShoppingCart, Smartphone as UISmartphone, Star as UIStar, UserRound as UIUserRound, Utensils as UIUtensils } from "lucide-react";
+import { Button, EmptyState, Skeleton, Tabs } from "../components/UI";
 import { useEffect, useState } from "react";
 import { createOrder, getTables, updateTable, getDailySettlement, searchCustomerByPhone, createCustomer, getMenuCategories, getMenuItems } from "../api";
 import Modal from "../components/Modal";
@@ -6,6 +9,7 @@ import toast from "react-hot-toast";
 
 const GST_RATE = 0.05;
 
+const cartLayout = window.matchMedia("(width < 768px), (768px <= width < 1024px) and (orientation: portrait)");
 export default function POS({ settings, setPage }) {
   const [categories, setCategories] = useState([]);
   const [items, setItems] = useState([]);
@@ -18,6 +22,7 @@ export default function POS({ settings, setPage }) {
   const [customer, setCustomer] = useState("");
   const [note, setNote] = useState("");
   const [search, setSearch] = useState("");
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
 
@@ -41,8 +46,15 @@ export default function POS({ settings, setPage }) {
   const [serviceChargeRate, setServiceChargeRate] = useState(0); // 0 or 0.05
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [cartIsSheet, setCartIsSheet] = useState(() => cartLayout.matches);
+  useEffect(() => {
+    const update = event => setCartIsSheet(event.matches);
+    cartLayout.addEventListener("change", update);
+    return () => cartLayout.removeEventListener("change", update);
+  }, []);
 
   const load = () => {
+    setLoadError(false);
     Promise.all([
       getMenuCategories(),
       getMenuItems(),
@@ -52,7 +64,7 @@ export default function POS({ settings, setPage }) {
       setItems(menuItems.filter(i => i.is_available));
       setTables(tbls);
       setLoading(false);
-    }).catch(() => setLoading(false));
+    }).catch(() => { setLoadError(true); setLoading(false); });
   };
 
   useEffect(() => { load(); }, []);
@@ -95,7 +107,7 @@ export default function POS({ settings, setPage }) {
       setSelectedCustomer(cust);
       setCustomer(cust.name);
       setShowAddCustomerModal(false);
-      toast.success(`Created customer profile for ${cust.name}! 🎉`);
+      toast.success(`Created customer profile for ${cust.name}! `);
     } catch (err) {
       toast.error("Failed to create customer profile");
     }
@@ -186,7 +198,7 @@ export default function POS({ settings, setPage }) {
 
       printKOT(newOrder, cart, orderType, selectedTable, customer, note);
 
-      toast.success("Order placed & KOT printed! 🎉");
+      toast.success("Order placed & KOT printed!");
       setCart([]);
       setCustomer("");
       setSelectedCustomer(null);
@@ -210,150 +222,14 @@ export default function POS({ settings, setPage }) {
     }
   };
 
-  if (loading) return (
-    <div style={{ height: "100%", background: "var(--bg-app)", display: "flex", alignItems: "center", justifyContent: "center", color: "#5A5E68" }}>
-      Loading POS…
-    </div>
-  );
+  if (loading) return <Skeleton label="Loading POS" />;
+  if (loadError) return <EmptyState title="Could not load the POS" error><Button onClick={load}>Retry</Button></EmptyState>;
 
   const availableTables = tables.filter(t => t.status === "available");
   const totalCartItems = cart.reduce((s, c) => s + c.qty, 0);
 
-  return (
-    <div className="pos-layout">
-
-      {/* Left — Menu */}
-      <div className="pos-menu-pane">
-
-        {/* Top bar */}
-        <div style={{ background: "var(--bg-card)", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: "1px solid var(--border-color)" }}>
-          <div style={{ display: "flex", background: "var(--bg-app)", borderRadius: 10, padding: 4, gap: 4 }}>
-            {["dine_in", "takeaway"].map(type => (
-              <button key={type} onClick={() => { setOrderType(type); if (type === "takeaway") setSelectedTable(null); }} style={{
-                padding: "8px 12px", borderRadius: 8, border: "none", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap",
-                background: orderType === type ? "var(--accent-color)" : "transparent",
-                color: orderType === type ? "#fff" : "#5A5E68"
-              }}>{type === "dine_in" ? "🪑 Dine In" : "🥡 Takeaway"}</button>
-            ))}
-          </div>
-
-          {orderType === "dine_in" && (
-            <button onClick={() => setShowTablePicker(true)} style={{
-              padding: "9px 14px", borderRadius: 10, whiteSpace: "nowrap",
-              border: `1px solid ${selectedTable ? "var(--accent-color)" : "var(--border-color)"}`,
-              background: selectedTable ? "rgba(249,115,22,0.12)" : "var(--bg-app)",
-              color: selectedTable ? "var(--accent-color)" : "var(--text-secondary)", fontSize: 13, fontWeight: 600
-            }}>
-              {selectedTable ? `🪑 ${selectedTable.name}` : "Select Table"}
-            </button>
-          )}
-
-          <input value={customer} onChange={e => setCustomer(e.target.value)} placeholder="Customer name"
-            style={{ padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 13, outline: "none", flex: "1 1 130px", minWidth: 120 }} />
-
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Search menu…"
-            style={{ padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 13, outline: "none", flex: "1 1 130px", minWidth: 120 }} />
-
-          {/* Daily Settlement Button */}
-          <button
-            onClick={handleOpenSettlement}
-            style={{
-              padding: "9px 14px", borderRadius: 10, border: "1px solid rgba(139,92,246,0.3)",
-              background: "rgba(139,92,246,0.12)", color: "#8B5CF6", fontSize: 13, fontWeight: 700,
-              display: "flex", alignItems: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap"
-            }}
-            title="End of Day POS Counter Settlement & Z-Report"
-          >
-            📊 Settlement
-          </button>
-        </div>
-
-        {/* Categories */}
-        <div style={{ display: "flex", gap: 8, padding: "12px 20px", background: "var(--bg-card)", overflowX: "auto", borderBottom: "1px solid var(--border-color)" }}>
-          {[{ id: "all", name: `All (${items.length})`, icon: "🍽️" }, ...categories].map(cat => (
-            <button key={cat.id} onClick={() => setActiveCategory(String(cat.id))} style={{
-              padding: "8px 18px", borderRadius: 50, border: "none", flexShrink: 0,
-              background: activeCategory === String(cat.id) ? "var(--accent-color)" : "var(--bg-hover)",
-              color: activeCategory === String(cat.id) ? "#fff" : "var(--text-secondary)",
-              fontWeight: 600, fontSize: 13
-            }}>{cat.icon} {cat.name}</button>
-          ))}
-        </div>
-
-        {/* Menu Grid */}
-        <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
-          {filtered.length === 0 ? (
-            <div style={{ textAlign: "center", color: "#5A5E68", padding: 60 }}>No items found</div>
-          ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 12 }}>
-              {filtered.map(item => {
-                const cartItem = cart.find(c => c.id === item.id);
-                return (
-                  <div key={item.id} onClick={() => addToCart(item)} style={{
-                    background: "var(--bg-card)", borderRadius: 14, overflow: "hidden",
-                    border: cartItem ? "2px solid var(--accent-color)" : "2px solid var(--border-color)",
-                    cursor: "pointer", transition: "all 0.15s", position: "relative"
-                  }}>
-                    <div style={{ position: "absolute", top: 8, left: 8, width: 8, height: 8, borderRadius: "50%", background: "#10B981" }} />
-                    {cartItem && (
-                      <div style={{ position: "absolute", top: 8, right: 8, background: "var(--accent-color)", color: "#fff", borderRadius: 50, width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 12 }}>
-                        {cartItem.qty}
-                      </div>
-                    )}
-                    <div style={{
-                      height: 100, background: item.image_url ? `url(${item.image_url}) center/cover` : "var(--bg-hover)",
-                      display: "flex", alignItems: "center", justifyContent: "center", fontSize: 36
-                    }}>
-                      {!item.image_url && "🍽️"}
-                    </div>
-                    <div style={{ padding: "10px 12px" }}>
-                      <div style={{ fontWeight: 600, fontSize: 13, color: "var(--text-primary)", marginBottom: 4, lineHeight: 1.3 }}>
-                        {item.name.length > 18 ? item.name.slice(0, 18) + "…" : item.name}
-                      </div>
-                      <div style={{ fontWeight: 700, fontSize: 15, color: "var(--accent-color)" }}>{currencySymbol}{item.price}</div>
-                      <div style={{ fontSize: 10, color: "#5A5E68" }}>+{currencySymbol}{(item.price * GST_RATE).toFixed(0)} GST</div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        {/* Mobile/Tablet Bottom Cart Bar */}
-        <div className="pos-mobile-cart-bar">
-          <button
-            onClick={() => setMobileCartOpen(true)}
-            style={{
-              width: "100%", background: "var(--accent-color)", color: "#fff", border: "none",
-              padding: "12px 18px", borderRadius: 12, fontWeight: 700, fontSize: 14,
-              display: "flex", justifyContent: "space-between", alignItems: "center"
-            }}
-          >
-            <span>🛒 Current Order ({totalCartItems})</span>
-            <span>{currencySymbol}{finalTotal.toFixed(0)} • View Cart</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Right — Cart */}
-      <div className={`pos-cart-pane ${mobileCartOpen ? "pos-cart-open" : ""}`}>
-        <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border-color)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>Current Order</div>
-            {orderType === "dine_in" && selectedTable && <div style={{ fontSize: 12, color: "var(--accent-color)", marginTop: 2 }}>🪑 {selectedTable.name}</div>}
-            {orderType === "takeaway" && <div style={{ fontSize: 12, color: "#3B82F6", marginTop: 2 }}>🥡 Takeaway</div>}
-          </div>
-          <button
-            className="pos-cart-close-btn"
-            onClick={() => setMobileCartOpen(false)}
-            style={{
-              background: "var(--bg-input)", border: "1px solid var(--border-color)",
-              color: "var(--text-primary)", borderRadius: 8, padding: "6px 10px",
-              fontSize: 13, fontWeight: 700, cursor: "pointer", alignItems: "center"
-            }}
-          >✕ Close</button>
-        </div>
-
+  const cartContent = (
+    <>
         {/* Customer CRM & Loyalty Lookup Box */}
         <div style={{ padding: "10px 14px", background: "var(--bg-input)", borderBottom: "1px solid var(--border-color)" }}>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -361,10 +237,10 @@ export default function POS({ settings, setPage }) {
               type="text"
               value={customerPhone}
               onChange={e => setCustomerPhone(e.target.value)}
-              placeholder="📱 Customer Phone #..."
+              aria-label="Customer phone" placeholder="Customer phone"
               style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-card)", color: "var(--text-primary)", fontSize: 12, outline: "none" }}
             />
-            <button onClick={handleLookupCustomer} style={{ padding: "7px 12px", borderRadius: 8, border: "none", background: "var(--accent-color)", color: "#fff", fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>
+            <button onClick={handleLookupCustomer} style={{ padding: "7px 12px", borderRadius: 8, border: "none", background: "var(--accent-color)", color: "var(--accent-ink)", fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>
               Lookup
             </button>
           </div>
@@ -372,20 +248,20 @@ export default function POS({ settings, setPage }) {
           {selectedCustomer ? (
             <div style={{ marginTop: 8, padding: 8, borderRadius: 8, background: "rgba(249,115,22,0.12)", border: "1px solid rgba(249,115,22,0.3)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div style={{ fontWeight: 700, fontSize: 12, color: "var(--text-primary)" }}>👤 {selectedCustomer.name}</div>
-                <div style={{ fontSize: 11, fontWeight: 800, color: "#F59E0B" }}>🌟 {selectedCustomer.loyalty_points} Pts</div>
+                <div style={{ fontWeight: 700, fontSize: 12, color: "var(--text-primary)" }}><UIUserRound aria-hidden="true" /> {selectedCustomer.name}</div>
+                <div style={{ fontSize: 12, fontWeight: 800, color: "var(--status-warning)" }}><UIStar aria-hidden="true" /> {selectedCustomer.loyalty_points} Pts</div>
               </div>
               {selectedCustomer.loyalty_points > 0 && (
                 <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
-                  <input
+                  <input aria-label="Pts"
                     type="number"
                     value={pointsToRedeem}
                     onChange={e => setPointsToRedeem(Math.min(selectedCustomer.loyalty_points, Math.max(0, parseInt(e.target.value || 0))))}
                     placeholder="Pts"
-                    style={{ width: 60, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--border-color)", background: "var(--bg-card)", color: "var(--text-primary)", fontSize: 11 }}
+                    style={{ width: 60, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--border-color)", background: "var(--bg-card)", color: "var(--text-primary)", fontSize: 12 }}
                   />
-                  <button onClick={() => setPointsToRedeem(selectedCustomer.loyalty_points)} style={{ background: "#F59E0B", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer" }}>Max</button>
-                  <span style={{ fontSize: 10, color: "var(--text-secondary)" }}>(-{currencySymbol}{pointsRedeemedAmt})</span>
+                  <button onClick={() => setPointsToRedeem(selectedCustomer.loyalty_points)} style={{ background: "#F59E0B", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Max</button>
+                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>(-{currencySymbol}{pointsRedeemedAmt})</span>
                 </div>
               )}
             </div>
@@ -395,21 +271,21 @@ export default function POS({ settings, setPage }) {
         <div style={{ flex: 1, overflowY: "auto", padding: "12px 16px" }}>
           {cart.length === 0 ? (
             <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: "50px 20px" }}>
-              <div style={{ fontSize: 40, marginBottom: 12 }}>🛒</div>
+              <div style={{ fontSize: 28, marginBottom: 12 }}><UIShoppingCart aria-hidden="true" /></div>
               <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>Cart is empty</div>
               <div style={{ fontSize: 12, marginTop: 4, color: "var(--text-secondary)" }}>Tap products to add to order</div>
             </div>
           ) : cart.map(item => (
             <div key={item.id} style={{ marginBottom: 10, padding: "10px 12px", background: "var(--bg-app)", borderRadius: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, color: "var(--text-primary)", flex: 1, paddingRight: 8 }}>{item.name}</div>
-                <div style={{ color: "#10B981", fontWeight: 700, fontSize: 13 }}>{currencySymbol}{(item.price * item.qty).toFixed(0)}</div>
+                <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)", flex: 1, paddingRight: 8 }}>{item.name}</div>
+                <div style={{ color: "var(--status-success)", fontWeight: 700, fontSize: 14 }}>{currencySymbol}{(item.price * item.qty).toFixed(0)}</div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <button onClick={() => updateQty(item.id, -1)} style={{ width: 26, height: 26, borderRadius: "50%", border: "1px solid var(--border-color)", background: "transparent", color: "var(--text-secondary)", fontWeight: 700 }}>−</button>
+                <button aria-label="Decrease quantity" data-icon-only="" onClick={() => updateQty(item.id, -1)} style={{ width: 26, height: 26, borderRadius: 8, border: "1px solid var(--border-color)", background: "transparent", color: "var(--text-secondary)", fontWeight: 700 }}>−</button>
                 <span style={{ color: "var(--text-primary)", fontWeight: 700, minWidth: 16, textAlign: "center" }}>{item.qty}</span>
-                <button onClick={() => updateQty(item.id, 1)} style={{ width: 26, height: 26, borderRadius: "50%", border: "none", background: "var(--accent-color)", color: "#fff", fontWeight: 700 }}>+</button>
-                <span style={{ color: "var(--text-secondary)", fontSize: 11, marginLeft: 4 }}>{currencySymbol}{item.price} each</span>
+                <button aria-label="Increase quantity" data-icon-only="" onClick={() => updateQty(item.id, 1)} style={{ width: 26, height: 26, borderRadius: 8, border: "none", background: "var(--accent-color)", color: "var(--accent-ink)", fontWeight: 700 }}>+</button>
+                <span style={{ color: "var(--text-secondary)", fontSize: 12, marginLeft: 4 }}>{currencySymbol}{item.price} each</span>
               </div>
             </div>
           ))}
@@ -417,7 +293,7 @@ export default function POS({ settings, setPage }) {
 
         {cart.length > 0 && (
           <div style={{ padding: "0 16px 10px" }}>
-            <input value={note} onChange={e => setNote(e.target.value)} placeholder="Order note…"
+            <input aria-label="Order note" value={note} onChange={e => setNote(e.target.value)} placeholder="Order note…"
               style={{ width: "100%", padding: "8px 12px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 12, outline: "none", boxSizing: "border-box" }} />
           </div>
         )}
@@ -425,19 +301,19 @@ export default function POS({ settings, setPage }) {
         <div style={{ padding: "14px 16px", borderTop: "1px solid var(--border-color)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
             <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>Subtotal</span>
-            <span style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: 13 }}>{currencySymbol}{subtotal.toFixed(0)}</span>
+            <span style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: 14 }}>{currencySymbol}{subtotal.toFixed(0)}</span>
           </div>
 
           {/* Discount Action & Breakdown */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>Discount</span>
-              <button onClick={() => setShowDiscountModal(true)} style={{ background: "rgba(249,115,22,0.12)", color: "var(--accent-color)", border: "1px solid rgba(249,115,22,0.3)", borderRadius: 6, padding: "2px 6px", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
+              <button onClick={() => setShowDiscountModal(true)} style={{ background: "rgba(249,115,22,0.12)", color: "var(--accent-color)", border: "1px solid rgba(249,115,22,0.3)", borderRadius: 6, padding: "2px 6px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
                 {discountType === "none" ? "+ Apply" : `${discountVal}${discountType === "percent" ? "%" : currencySymbol}`}
               </button>
             </div>
             {discountAmt > 0 && (
-              <span style={{ color: "#EF4444", fontWeight: 700, fontSize: 13 }}>−{currencySymbol}{discountAmt.toFixed(0)}</span>
+              <span style={{ color: "var(--status-danger)", fontWeight: 700, fontSize: 14 }}>−{currencySymbol}{discountAmt.toFixed(0)}</span>
             )}
           </div>
 
@@ -445,58 +321,169 @@ export default function POS({ settings, setPage }) {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>Service Charge</span>
-              <button onClick={() => setServiceChargeRate(serviceChargeRate === 0 ? 0.05 : 0)} style={{ background: serviceChargeRate > 0 ? "rgba(16,185,129,0.12)" : "var(--bg-input)", color: serviceChargeRate > 0 ? "#10B981" : "var(--text-secondary)", border: "1px solid var(--border-color)", borderRadius: 6, padding: "2px 6px", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
+              <button onClick={() => setServiceChargeRate(serviceChargeRate === 0 ? 0.05 : 0)} style={{ background: serviceChargeRate > 0 ? "rgba(16,185,129,0.12)" : "var(--bg-input)", color: serviceChargeRate > 0 ? "#10B981" : "var(--text-secondary)", border: "1px solid var(--border-color)", borderRadius: 6, padding: "2px 6px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
                 {serviceChargeRate > 0 ? "5% Active" : "Off"}
               </button>
             </div>
             {serviceChargeAmt > 0 && (
-              <span style={{ color: "#10B981", fontWeight: 600, fontSize: 13 }}>+{currencySymbol}{serviceChargeAmt.toFixed(0)}</span>
+              <span style={{ color: "var(--status-success)", fontWeight: 600, fontSize: 14 }}>+{currencySymbol}{serviceChargeAmt.toFixed(0)}</span>
             )}
           </div>
 
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
             <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>GST (5%)</span>
-            <span style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: 13 }}>{currencySymbol}{gst.toFixed(0)}</span>
+            <span style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: 14 }}>{currencySymbol}{gst.toFixed(0)}</span>
           </div>
 
           {pointsRedeemedAmt > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-              <span style={{ color: "#F59E0B", fontSize: 12, fontWeight: 600 }}>🌟 Points Redeemed ({pointsToRedeem} Pts)</span>
-              <span style={{ color: "#F59E0B", fontWeight: 700, fontSize: 13 }}>−{currencySymbol}{pointsRedeemedAmt.toFixed(0)}</span>
+              <span style={{ color: "var(--status-warning)", fontSize: 12, fontWeight: 600 }}><UIStar aria-hidden="true" /> Points Redeemed ({pointsToRedeem} Pts)</span>
+              <span style={{ color: "var(--status-warning)", fontWeight: 700, fontSize: 14 }}>−{currencySymbol}{pointsRedeemedAmt.toFixed(0)}</span>
             </div>
           )}
 
           {selectedCustomer && pointsEarned > 0 && (
-            <div style={{ fontSize: 10, color: "#10B981", fontWeight: 700, marginBottom: 8, textAlign: "right" }}>
-              🎉 Earns +{pointsEarned} Loyalty Pts
+            <div style={{ fontSize: 12, color: "var(--status-success)", fontWeight: 700, marginBottom: 8, textAlign: "right" }}>
+              <UIPartyPopper aria-hidden="true" /> Earns +{pointsEarned} Loyalty Pts
             </div>
           )}
 
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, paddingTop: 10, borderTop: "1px solid var(--border-color)" }}>
-            <span style={{ color: "var(--text-primary)", fontWeight: 700, fontSize: 15 }}>Total</span>
+            <span style={{ color: "var(--text-primary)", fontWeight: 700, fontSize: 16 }}>Total</span>
             <span style={{ color: "var(--accent-color)", fontWeight: 800, fontSize: 20 }}>{currencySymbol}{finalTotal.toFixed(0)}</span>
           </div>
           
-          <button onClick={placeOrder} disabled={placing || cart.length === 0} style={{
+          <div className="sticky-checkout"><button onClick={placeOrder} disabled={placing || cart.length === 0} style={{
             width: "100%", background: cart.length === 0 ? "var(--bg-hover)" : "var(--accent-color)",
-            color: cart.length === 0 ? "var(--text-secondary)" : "#fff", border: "none",
-            padding: "13px", borderRadius: 12, fontWeight: 700, fontSize: 14
+            color: cart.length === 0 ? "var(--text-secondary)" : "var(--accent-ink)", border: "none",
+            padding: "13px", borderRadius: 8, fontWeight: 700, fontSize: 14
           }}>{placing ? "Placing…" : `Place Order • ${currencySymbol}${finalTotal.toFixed(0)}`}</button>
           {cart.length > 0 && (
             <button onClick={() => { setCart([]); setSelectedCustomer(null); setDiscountType("none"); setDiscountVal(0); setServiceChargeRate(0); setPointsToRedeem(0); }} style={{
               width: "100%", background: "transparent", color: "var(--text-secondary)",
               border: "none", padding: "8px", fontSize: 12, marginTop: 4
             }}>Clear Order</button>
+          )}</div>
+        </div>
+    </>
+  );
+
+  return (
+    <div className="pos-layout">
+
+      {/* Left — Menu */}
+      <div className="pos-menu-pane">
+
+        {/* Top bar */}
+        <div style={{ background: "var(--bg-card)", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: "1px solid var(--border-color)" }}>
+          <Tabs label="Order type" items={[{ id: "dine_in", label: "Dine in" }, { id: "takeaway", label: "Takeaway" }]}
+            value={orderType} onChange={type => { setOrderType(type); if (type === "takeaway") setSelectedTable(null); }} />
+
+          {orderType === "dine_in" && (
+            <button onClick={() => setShowTablePicker(true)} style={{
+              padding: "9px 14px", borderRadius: 10, whiteSpace: "nowrap",
+              border: `1px solid ${selectedTable ? "var(--accent-color)" : "var(--border-color)"}`,
+              background: selectedTable ? "rgba(249,115,22,0.12)" : "var(--bg-app)",
+              color: selectedTable ? "var(--accent-color)" : "var(--text-secondary)", fontSize: 14, fontWeight: 600
+            }}>
+              {selectedTable ? `${selectedTable.name}` : "Select Table"}
+            </button>
+          )}
+
+          <input value={customer} onChange={e => setCustomer(e.target.value)} aria-label="Customer name" placeholder="Customer name"
+            style={{ padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 14, outline: "none", flex: "1 1 130px", minWidth: 120 }} />
+
+          <input value={search} onChange={e => setSearch(e.target.value)} aria-label="Search menu" placeholder="Search menu…"
+            style={{ padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 14, outline: "none", flex: "1 1 130px", minWidth: 120 }} />
+
+          {/* Daily Settlement Button */}
+          <button
+            onClick={handleOpenSettlement}
+            style={{
+              padding: "9px 14px", borderRadius: 10, border: "1px solid var(--border-color)",
+              background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14, fontWeight: 700,
+              display: "flex", alignItems: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap"
+            }}
+            title="End of Day POS Counter Settlement & Z-Report"
+          >
+            <UIChartColumn aria-hidden="true" /> Settlement
+          </button>
+        </div>
+
+        {/* Categories */}
+        <div style={{ display: "flex", gap: 8, padding: "12px 20px", background: "var(--bg-card)", overflowX: "auto", borderBottom: "1px solid var(--border-color)" }}>
+          {[{ id: "all", name: `All (${items.length})`, icon: "🍽️" }, ...categories].map(cat => (
+            <button key={cat.id} onClick={() => setActiveCategory(String(cat.id))} style={{
+              padding: "8px 18px", borderRadius: 8, border: "none", flexShrink: 0,
+              background: activeCategory === String(cat.id) ? "var(--accent-color)" : "var(--bg-hover)",
+              color: activeCategory === String(cat.id) ? "var(--accent-ink)" : "var(--text-secondary)",
+              fontWeight: 600, fontSize: 14
+            }}><StoredIcon value={cat.icon} /> {cat.name}</button>
+          ))}
+        </div>
+
+        {/* Menu Grid */}
+        <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
+          {filtered.length === 0 ? (
+            <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: 60 }}>No items found</div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 140px), 1fr))", gap: 12 }}>
+              {filtered.map(item => {
+                const cartItem = cart.find(c => c.id === item.id);
+                return (
+                  <button type="button" key={item.id} className="pos-item" aria-label={`Add ${item.name}`} onClick={() => addToCart(item)} style={{
+                    background: "var(--bg-card)", borderRadius: 8, overflow: "hidden",
+                    border: cartItem ? "1px solid var(--accent-color)" : "1px solid var(--border-color)",
+                    cursor: "pointer", transition: "all 0.15s", position: "relative"
+                  }}>
+                    {cartItem && (
+                      <div style={{ position: "absolute", top: 8, right: 8, background: "var(--accent-color)", color: "var(--accent-ink)", borderRadius: 8, width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 12 }}>
+                        {cartItem.qty}
+                      </div>
+                    )}
+                    <div style={{
+                      height: item.image_url ? 104 : 56, background: item.image_url ? `url(${item.image_url}) center/cover` : "var(--bg-hover)",
+                      display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28
+                    }}>
+                      {!item.image_url && <UIUtensils aria-hidden="true" />}
+                    </div>
+                    <div style={{ padding: "10px 12px" }}>
+                      <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)", marginBottom: 4, lineHeight: 1.3 }}>
+                        {item.name}
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>{currencySymbol}{item.price}</div>
+                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>+{currencySymbol}{(item.price * GST_RATE).toFixed(0)} GST</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
+        {/* Mobile/Tablet Bottom Cart Bar */}
+        <div className="pos-mobile-cart-bar">
+          <Button variant="primary" onClick={() => setMobileCartOpen(true)}>
+            <span>View order ({totalCartItems})</span>
+            <span>{currencySymbol}{finalTotal.toFixed(0)}</span>
+          </Button>
+        </div>
       </div>
+
+      {cartIsSheet ? (
+        mobileCartOpen && <Modal title="Current order" variant="sheet" onClose={() => setMobileCartOpen(false)}><div className="pos-cart-content">{cartContent}</div></Modal>
+      ) : (
+        <aside className="pos-cart-pane" aria-label="Current order">
+          <h2 className="pos-cart-title">Current order</h2>
+          {cartContent}
+        </aside>
+      )}
 
       {/* Discount Modal */}
       {showDiscountModal && (
         <Modal title="Apply Bill Discount" onClose={() => setShowDiscountModal(false)} width={420}>
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Preset Discounts</label>
+              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Preset Discounts</label>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 6 }}>
                 {[
                   { label: "10% Staff", type: "percent", val: 10 },
@@ -511,26 +498,26 @@ export default function POS({ settings, setPage }) {
             </div>
 
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Custom Discount</label>
+              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Custom Discount</label>
               <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-                <select value={discountType} onChange={e => setDiscountType(e.target.value)} style={{ padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13 }}>
+                <select value={discountType} onChange={e => setDiscountType(e.target.value)} style={{ padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14 }}>
                   <option value="none">No Discount</option>
                   <option value="percent">Percentage (%)</option>
                   <option value="fixed">Fixed Amount ({currencySymbol})</option>
                 </select>
                 {discountType !== "none" && (
-                  <input
+                  <input aria-label="Value"
                     type="number"
                     value={discountVal}
                     onChange={e => setDiscountVal(e.target.value)}
                     placeholder="Value"
-                    style={{ flex: 1, padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13 }}
+                    style={{ flex: 1, padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14 }}
                   />
                 )}
               </div>
             </div>
 
-            <button onClick={() => setShowDiscountModal(false)} style={{ background: "var(--accent-color)", color: "#fff", border: "none", padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>
+            <button onClick={() => setShowDiscountModal(false)} style={{ background: "var(--accent-color)", color: "var(--accent-ink)", border: "none", padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>
               Apply Discount
             </button>
           </div>
@@ -542,18 +529,18 @@ export default function POS({ settings, setPage }) {
         <Modal title="Create Customer Profile" onClose={() => setShowAddCustomerModal(false)} width={400}>
           <form onSubmit={handleCreateNewCustomer} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Full Name</label>
-              <input value={newCustName} onChange={e => setNewCustName(e.target.value)} placeholder="Customer Name" required style={{ width: "100%", padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, outline: "none", marginTop: 4, boxSizing: "border-box" }} />
+              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Full Name</label>
+              <input aria-label="Customer Name" value={newCustName} onChange={e => setNewCustName(e.target.value)} placeholder="Customer Name" required style={{ width: "100%", padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14, outline: "none", marginTop: 4, boxSizing: "border-box" }} />
             </div>
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Phone Number</label>
-              <input value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="Mobile Number" required style={{ width: "100%", padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, outline: "none", marginTop: 4, boxSizing: "border-box" }} />
+              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Phone Number</label>
+              <input aria-label="Mobile Number" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="Mobile Number" required style={{ width: "100%", padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14, outline: "none", marginTop: 4, boxSizing: "border-box" }} />
             </div>
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Email (Optional)</label>
-              <input value={newCustEmail} onChange={e => setNewCustEmail(e.target.value)} placeholder="Email address" style={{ width: "100%", padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, outline: "none", marginTop: 4, boxSizing: "border-box" }} />
+              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Email (Optional)</label>
+              <input aria-label="Email address" value={newCustEmail} onChange={e => setNewCustEmail(e.target.value)} placeholder="Email address" style={{ width: "100%", padding: "10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 14, outline: "none", marginTop: 4, boxSizing: "border-box" }} />
             </div>
-            <button type="submit" style={{ background: "var(--accent-color)", color: "#fff", border: "none", padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: "pointer", marginTop: 6 }}>
+            <button type="submit" style={{ background: "var(--accent-color)", color: "var(--accent-ink)", border: "none", padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: "pointer", marginTop: 6 }}>
               Save & Link to Order
             </button>
           </form>
@@ -562,23 +549,18 @@ export default function POS({ settings, setPage }) {
 
       {/* Table Picker Modal */}
       {showTablePicker && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 300 }} onClick={() => setShowTablePicker(false)}>
-          <div style={{ background: "var(--bg-card)", borderRadius: 18, padding: 24, width: "min(94vw, 480px)", maxHeight: "88dvh", overflowY: "auto", border: "1px solid var(--border-color)" }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 20 }}>
-              <div style={{ fontWeight: 700, fontSize: 17, color: "var(--text-primary)" }}>Select a Table</div>
-              <button onClick={() => setShowTablePicker(false)} style={{ border: "none", background: "none", color: "var(--text-secondary)", fontSize: 20 }}>✕</button>
-            </div>
+        <Modal title="Select a table" onClose={() => setShowTablePicker(false)}>
             {tables.length === 0 ? (
               <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: "30px 10px", lineHeight: 1.6 }}>
-                <div style={{ fontSize: 36, marginBottom: 8 }}>🪑</div>
+                <div style={{ fontSize: 28, marginBottom: 8 }}><UIArmchair aria-hidden="true" /></div>
                 <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>No tables found in system</div>
-                <div style={{ fontSize: 13, marginTop: 4, color: "var(--text-secondary)" }}>
+                <div style={{ fontSize: 14, marginTop: 4, color: "var(--text-secondary)" }}>
                   Please create tables in the <strong>Tables</strong> tab or switch order to <strong>Takeaway</strong>.
                 </div>
                 {setPage && (
                   <button onClick={() => { setShowTablePicker(false); setPage("tables"); }} style={{
-                    marginTop: 16, background: "var(--accent-color)", color: "#fff", border: "none",
-                    padding: "10px 20px", borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: "pointer"
+                    marginTop: 16, background: "var(--accent-color)", color: "var(--accent-ink)", border: "none",
+                    padding: "10px 20px", borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: "pointer"
                   }}>
                     Go to Tables Page
                   </button>
@@ -586,15 +568,15 @@ export default function POS({ settings, setPage }) {
               </div>
             ) : availableTables.length === 0 ? (
               <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: "30px 10px", lineHeight: 1.6 }}>
-                <div style={{ fontSize: 36, marginBottom: 8 }}>🔴</div>
+                <div style={{ fontSize: 28, marginBottom: 8 }}><UICircle aria-hidden="true" /></div>
                 <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>All tables are occupied or reserved</div>
-                <div style={{ fontSize: 13, marginTop: 4, color: "var(--text-secondary)" }}>
+                <div style={{ fontSize: 14, marginTop: 4, color: "var(--text-secondary)" }}>
                   Clear a table in the <strong>Tables</strong> tab, or switch order to <strong>Takeaway</strong>.
                 </div>
                 {setPage && (
                   <button onClick={() => { setShowTablePicker(false); setPage("tables"); }} style={{
                     marginTop: 16, background: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border-color)",
-                    padding: "10px 20px", borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: "pointer"
+                    padding: "10px 20px", borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: "pointer"
                   }}>
                     Manage Tables
                   </button>
@@ -604,24 +586,23 @@ export default function POS({ settings, setPage }) {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
                 {availableTables.map(t => (
                   <button key={t.id} onClick={() => { setSelectedTable(t); setShowTablePicker(false); }} style={{
-                    padding: "16px 10px", borderRadius: 12, border: "1px solid var(--border-color)",
+                    padding: "16px 10px", borderRadius: 8, border: "1px solid var(--border-color)",
                     background: "var(--bg-app)", color: "var(--text-primary)", fontWeight: 700, fontSize: 14,
                     cursor: "pointer"
                   }}>
-                    🪑 {t.name}
-                    <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 400, marginTop: 2 }}>{t.capacity} seats</div>
+                    <UIArmchair aria-hidden="true" /> {t.name}
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 400, marginTop: 2 }}>{t.capacity} seats</div>
                   </button>
                 ))}
               </div>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* Daily Settlement Modal */}
       {showSettlementModal && (
         <Modal
-          title="📊 POS Daily Counter Settlement (Z-Report)"
+          title="POS Daily Counter Settlement (Z-Report)"
           onClose={() => setShowSettlementModal(false)}
           width={640}
         >
@@ -643,8 +624,8 @@ export default function POS({ settings, setPage }) {
                   </div>
                 </div>
                 <div style={{ textAlign: "right" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>Shift Hours</div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: "var(--accent-color)" }}>
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>Shift Hours</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "var(--accent-color)" }}>
                     {settlementData.first_order_time} — {settlementData.last_order_time}
                   </div>
                 </div>
@@ -652,58 +633,58 @@ export default function POS({ settings, setPage }) {
 
               {/* Key Stat Grid */}
               <div className="grid-4" style={{ gap: 10 }}>
-                <div style={{ background: "var(--bg-input)", borderRadius: 12, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>TOTAL REVENUE</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: "#10B981", marginTop: 4 }}>{currencySymbol}{settlementData.total_revenue.toFixed(2)}</div>
+                <div style={{ background: "var(--bg-input)", borderRadius: 8, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 }}>TOTAL REVENUE</div>
+                  <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-success)", marginTop: 4 }}>{currencySymbol}{settlementData.total_revenue.toFixed(2)}</div>
                 </div>
-                <div style={{ background: "var(--bg-input)", borderRadius: 12, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>TOTAL ORDERS</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-primary)", marginTop: 4 }}>{settlementData.total_orders}</div>
+                <div style={{ background: "var(--bg-input)", borderRadius: 8, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 }}>TOTAL ORDERS</div>
+                  <div style={{ fontSize: 16, fontWeight: 800, color: "var(--text-primary)", marginTop: 4 }}>{settlementData.total_orders}</div>
                 </div>
-                <div style={{ background: "var(--bg-input)", borderRadius: 12, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>AVG BILL</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: "#3B82F6", marginTop: 4 }}>{currencySymbol}{settlementData.avg_bill.toFixed(2)}</div>
+                <div style={{ background: "var(--bg-input)", borderRadius: 8, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 }}>AVG BILL</div>
+                  <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-info)", marginTop: 4 }}>{currencySymbol}{settlementData.avg_bill.toFixed(2)}</div>
                 </div>
-                <div style={{ background: "var(--bg-input)", borderRadius: 12, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>COMPLETED</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: "#8B5CF6", marginTop: 4 }}>{settlementData.completed_orders}</div>
+                <div style={{ background: "var(--bg-input)", borderRadius: 8, padding: "12px 14px", border: "1px solid var(--border-color)" }}>
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 }}>COMPLETED</div>
+                  <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-info)", marginTop: 4 }}>{settlementData.completed_orders}</div>
                 </div>
               </div>
 
               {/* Payment Breakdown & Cash Reconciliation */}
-              <div style={{ background: "var(--bg-input)", borderRadius: 14, padding: 16, border: "1px solid var(--border-color)" }}>
+              <div style={{ background: "var(--bg-input)", borderRadius: 8, padding: 16, border: "1px solid var(--border-color)" }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-primary)", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 12 }}>
-                  💵 Payment Breakdown & Cash Drawer
+                  <UIBanknote aria-hidden="true" /> Payment Breakdown & Cash Drawer
                 </div>
                 <div className="grid-3" style={{ gap: 12, marginBottom: 14 }}>
                   <div style={{ padding: 10, borderRadius: 10, background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.2)" }}>
-                    <div style={{ fontSize: 11, color: "#10B981", fontWeight: 700 }}>💵 CASH SALES</div>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: "#10B981", marginTop: 4 }}>{currencySymbol}{settlementData.cash_revenue.toFixed(2)}</div>
+                    <div style={{ fontSize: 12, color: "var(--status-success)", fontWeight: 700 }}><UIBanknote aria-hidden="true" /> CASH SALES</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-success)", marginTop: 4 }}>{currencySymbol}{settlementData.cash_revenue.toFixed(2)}</div>
                   </div>
                   <div style={{ padding: 10, borderRadius: 10, background: "rgba(59,130,246,0.1)", border: "1px solid rgba(59,130,246,0.2)" }}>
-                    <div style={{ fontSize: 11, color: "#3B82F6", fontWeight: 700 }}>💳 CARD SALES</div>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: "#3B82F6", marginTop: 4 }}>{currencySymbol}{settlementData.card_revenue.toFixed(2)}</div>
+                    <div style={{ fontSize: 12, color: "var(--status-info)", fontWeight: 700 }}><UICreditCard aria-hidden="true" /> CARD SALES</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-info)", marginTop: 4 }}>{currencySymbol}{settlementData.card_revenue.toFixed(2)}</div>
                   </div>
                   <div style={{ padding: 10, borderRadius: 10, background: "rgba(139,92,246,0.1)", border: "1px solid rgba(139,92,246,0.2)" }}>
-                    <div style={{ fontSize: 11, color: "#8B5CF6", fontWeight: 700 }}>📱 UPI SALES</div>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: "#8B5CF6", marginTop: 4 }}>{currencySymbol}{settlementData.upi_revenue.toFixed(2)}</div>
+                    <div style={{ fontSize: 12, color: "var(--status-info)", fontWeight: 700 }}><UISmartphone aria-hidden="true" /> UPI SALES</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-info)", marginTop: 4 }}>{currencySymbol}{settlementData.upi_revenue.toFixed(2)}</div>
                   </div>
                 </div>
 
                 {/* Cash Drawer Calculator */}
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, paddingTop: 12, borderTop: "1px solid var(--border-color)" }}>
                   <div style={{ flex: 1 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>Opening Cash Float ({currencySymbol})</label>
+                    <label style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 }}>Opening Cash Float ({currencySymbol})</label>
                     <input
                       type="number"
                       value={openingFloat}
                       onChange={e => setOpeningFloat(e.target.value)}
-                      style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-card)", color: "var(--text-primary)", fontSize: 13, outline: "none", marginTop: 4 }}
+                      style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-card)", color: "var(--text-primary)", fontSize: 14, outline: "none", marginTop: 4 }}
                     />
                   </div>
                   <div style={{ textAlign: "right" }}>
-                    <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>EXPECTED CASH IN DRAWER</div>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: "#10B981", marginTop: 4 }}>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 }}>EXPECTED CASH IN DRAWER</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-success)", marginTop: 4 }}>
                       {currencySymbol}{(parseFloat(openingFloat || 0) + settlementData.cash_revenue).toFixed(2)}
                     </div>
                   </div>
@@ -711,14 +692,14 @@ export default function POS({ settings, setPage }) {
               </div>
 
               {/* Order Types */}
-              <div style={{ background: "var(--bg-input)", borderRadius: 12, padding: 14, border: "1px solid var(--border-color)" }}>
-                <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 700, textTransform: "uppercase", marginBottom: 8 }}>Order Type Breakdown</div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border-color)", fontSize: 13 }}>
-                  <span>🪑 Dine In Orders</span>
+              <div style={{ background: "var(--bg-input)", borderRadius: 8, padding: 14, border: "1px solid var(--border-color)" }}>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 700, textTransform: "uppercase", marginBottom: 8 }}>Order Type Breakdown</div>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border-color)", fontSize: 14 }}>
+                  <span><UIArmchair aria-hidden="true" /> Dine In Orders</span>
                   <span style={{ fontWeight: 700 }}>{settlementData.dine_in_orders}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 13 }}>
-                  <span>🥡 Takeaway Orders</span>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 14 }}>
+                  <span><UIPackage aria-hidden="true" /> Takeaway Orders</span>
                   <span style={{ fontWeight: 700 }}>{settlementData.takeaway_orders}</span>
                 </div>
               </div>
@@ -729,11 +710,11 @@ export default function POS({ settings, setPage }) {
                   onClick={handlePrintSettlement}
                   style={{
                     flex: 1, padding: "12px", borderRadius: 10, border: "none",
-                    background: "#3B82F6", color: "#fff", fontWeight: 700, fontSize: 14,
+                    background: "var(--bg-hover)", color: "var(--text-primary)", fontWeight: 700, fontSize: 14,
                     display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer"
                   }}
                 >
-                  🖨️ Print Settlement Report (Z-Report)
+                  <UIPrinter aria-hidden="true" /> Print Settlement Report (Z-Report)
                 </button>
                 <button
                   onClick={() => setShowSettlementModal(false)}
@@ -755,7 +736,7 @@ export default function POS({ settings, setPage }) {
       {settlementData && (
         <div id="printable-settlement-receipt" className="print-receipt-element">
           <div style={{ textAlign: "center", marginBottom: 12 }}>
-            <div style={{ fontSize: 18, fontWeight: "bold" }}>{settings?.name || "BREWSTOCK CAFÉ POS"}</div>
+            <div style={{ fontSize: 16, fontWeight: "bold" }}>{settings?.name || "BREWSTOCK CAFÉ POS"}</div>
             <div style={{ fontSize: 14, fontWeight: "bold", marginTop: 4 }}>*** DAILY POS SETTLEMENT REPORT ***</div>
             <div style={{ fontSize: 12 }}>-----------------------------------------</div>
           </div>
@@ -825,7 +806,7 @@ export default function POS({ settings, setPage }) {
             <div>VERIFIED BY ADMIN: ______________________</div>
             <div style={{ marginTop: 8 }}>SIGNATURE: __________________________</div>
           </div>
-          <div style={{ textAlign: "center", marginTop: 20, fontSize: 11 }}>
+          <div style={{ textAlign: "center", marginTop: 20, fontSize: 12 }}>
             *** END OF SETTLEMENT REPORT ***
           </div>
         </div>

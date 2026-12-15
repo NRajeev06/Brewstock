@@ -1,3 +1,5 @@
+import { ListFilters, ResponsiveRow } from "../components/ResponsiveList";
+import { Button, EmptyState, Input as SearchInput, Panel, Skeleton, Table } from "../components/UI";
 import { useEffect, useState } from "react";
 import { getSuppliers, createSupplier, deleteSupplier } from "../api";
 import Modal, { Field, Input, ModalButtons } from "../components/Modal";
@@ -6,12 +8,18 @@ import toast from "react-hot-toast";
 const BLANK = { name: "", contact: "", email: "", notes: "" };
 
 export default function Suppliers() {
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [suppliers, setSuppliers] = useState([]);
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState(BLANK);
   const [saving, setSaving] = useState(false);
 
-  const load = () => getSuppliers().then(setSuppliers);
+  const load = () => {
+    setError(false);
+    return getSuppliers().then(setSuppliers).catch(() => setError(true)).finally(() => setLoading(false));
+  };
   useEffect(() => { load(); }, []);
 
   const handleSave = async () => {
@@ -39,41 +47,28 @@ export default function Suppliers() {
 
   const f = (k, v) => setForm(p => ({ ...p, [k]: v }));
 
+  const query = search.trim().toLowerCase();
+  const filtered = suppliers.filter(supplier => [supplier.name, supplier.contact, supplier.email].some(value => value?.toLowerCase().includes(query)));
+
   return (
     <div className="page-pad" style={{ overflowY: "auto", height: "100%" }}>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 20 }}>
-        <button onClick={() => setModal(true)} style={{
-          background: "var(--accent-color)", color: "#fff", border: "none",
-          padding: "10px 20px", borderRadius: 10, fontWeight: 700, fontSize: 14
-        }}>+ Add Supplier</button>
+      <div className="orders-toolbar">
+        <ListFilters label="Search suppliers"><SearchInput aria-label="Search suppliers" placeholder="Search by name or contact" value={search} onChange={event => setSearch(event.target.value)} /></ListFilters>
+        <Button variant="primary" onClick={() => setModal(true)}>Add supplier</Button>
       </div>
-
-      {suppliers.length === 0 ? (
-        <div style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 60, textAlign: "center", color: "#5A5E68" }}>
-          No suppliers yet. Add your first supplier!
-        </div>
-      ) : (
-        <div className="grid-3">
-          {suppliers.map(s => (
-            <div key={s.id} style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-color)", padding: 24 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
-                <div style={{
-                  width: 44, height: 44, background: "rgba(249,115,22,0.12)", borderRadius: 12,
-                  display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20
-                }}>🏭</div>
-                <button onClick={() => handleDelete(s.id, s.name)} style={{
-                  border: "1px solid rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.1)",
-                  color: "#EF4444", borderRadius: 8, padding: "4px 10px", fontSize: 12, fontWeight: 600
-                }}>Delete</button>
-              </div>
-              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6, color: "var(--text-primary)" }}>{s.name}</div>
-              {s.contact && <div style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 4 }}>📞 {s.contact}</div>}
-              {s.email && <div style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 4 }}>✉ {s.email}</div>}
-              {s.notes && <div style={{ fontSize: 12, color: "#5A5E68", marginTop: 8, borderTop: "1px solid var(--border-color)", paddingTop: 8 }}>{s.notes}</div>}
-            </div>
-          ))}
-        </div>
-      )}
+      <Panel>
+        {loading ? <Skeleton label="Loading suppliers" /> : error ? <EmptyState title="Could not load suppliers" error /> : filtered.length === 0 ? <EmptyState title="No suppliers found" /> : (
+          <Table className="responsive-list">
+            <thead><tr><th scope="col">Supplier</th><th scope="col">Phone</th><th scope="col">Email</th><th scope="col">Notes</th><th scope="col">Actions</th></tr></thead>
+            <tbody>{filtered.map(supplier => (
+              <ResponsiveRow key={supplier.id} columns={["Supplier", "Phone", "Email", "Notes", "Actions"]} summary={[0, 1, 2, 4]}>
+                <td>{supplier.name}</td><td>{supplier.contact || "—"}</td><td>{supplier.email || "—"}</td><td>{supplier.notes || "—"}</td>
+                <td><Button variant="danger" onClick={() => handleDelete(supplier.id, supplier.name)}>Delete</Button></td>
+              </ResponsiveRow>
+            ))}</tbody>
+          </Table>
+        )}
+      </Panel>
 
       {modal && (
         <Modal title="Add Supplier" onClose={() => setModal(false)}>

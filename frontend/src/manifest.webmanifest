@@ -1,0 +1,9 @@
+{
+  "name": "BrewStock",
+  "short_name": "BrewStock",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090B0E",
+  "theme_color": "#090B0E"
+}

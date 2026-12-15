@@ -1,0 +1,223 @@
+import { expect, test } from "@playwright/test";
+import { credentials, stubCafe } from "./cafe-fixture.js";
+
+const sizes = [[360, 740], [390, 844], [768, 1024], [1024, 768], [1440, 900]];
+const pages = [
+  ["Dashboard", "Low stock"],
+  ["Orders", "Alex Chen"],
+  ["POS Counter", "Flat white"],
+  ["CRM & Loyalty", "Maya Singh"],
+  ["Tables", "Window 4"],
+  ["Revenue", "Total revenue"],
+  ["Menu Management", "Flat white"],
+  ["Inventory", "Arabica coffee beans"],
+  ["Stock Log", "Arabica coffee beans"],
+  ["Suppliers", "Hilltop Coffee Cooperative"],
+  ["Reports", "Category Breakdown"],
+  ["Settings", "Café Name"],
+];
+
+async function login(page, keyboard = false) {
+  const email = page.getByRole("textbox", { name: "Email or username", exact: true });
+  if (keyboard) {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Sign in", exact: true }).first()).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(email).toBeFocused();
+    await page.keyboard.type(credentials.email);
+    await page.keyboard.press("Tab");
+    await page.keyboard.type(credentials.password);
+    await page.keyboard.press("Enter");
+  } else {
+    await email.fill(credentials.email);
+    await page.getByLabel("Password", { exact: true }).fill(credentials.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).last().click();
+  }
+  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
+}
+
+async function navigate(page, name, ready, keyboard = false) {
+  if (name !== "Dashboard") {
+    let destination = page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: new RegExp(`^${name}(?:,|$)`) });
+    if (!await destination.isVisible()) {
+      await page.getByRole("button", { name: "More pages" }).click();
+      destination = page.getByRole("dialog").getByRole("button", { name, exact: true });
+    }
+    if (keyboard) {
+      await destination.focus();
+      await page.keyboard.press("Enter");
+    } else await destination.click();
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  }
+  if (ready) await expect(page.getByText(ready).filter({ visible: true }).first()).toBeVisible();
+}
+
+async function overflow(page, label) {
+  const dimensions = await page.evaluate(() => ({
+    documentWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+  }));
+  expect.soft(dimensions.documentWidth, `${label} horizontal overflow`).toBeLessThanOrEqual(dimensions.viewportWidth);
+}
+
+async function contrast(page, label) {
+  const violations = await page.evaluate(() => {
+    const rgb = value => value.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
+    const blend = (foreground, background) => {
+      const opacity = foreground[3] ?? 1;
+      return background.map((channel, index) => foreground[index] * opacity + channel * (1 - opacity));
+    };
+    const lightness = channels => channels.slice(0, 3).reduce((sum, channel, index) => {
+      const component = channel / 255;
+      return sum + [0.2126, 0.7152, 0.0722][index] * (component <= 0.04045 ? component / 12.92 : ((component + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const invalid = [];
+    for (const element of document.querySelectorAll("body *")) {
+      if (!(element instanceof HTMLElement) || element.matches("option, :disabled, [aria-hidden=true], .visually-hidden") ||
+          !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      const text = Array.from(element.childNodes).filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join(" ").trim();
+      if (!text) continue;
+      const style = getComputedStyle(element);
+      const backgrounds = [];
+      for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+        backgrounds.unshift(rgb(getComputedStyle(ancestor).backgroundColor));
+      }
+      const background = backgrounds.reduce((behind, layer) => blend(layer, behind), [255, 255, 255]);
+      const foreground = blend(rgb(style.color), background);
+      const first = lightness(foreground) + 0.05;
+      const second = lightness(background) + 0.05;
+      const ratio = Math.max(first, second) / Math.min(first, second);
+      if (ratio < 4.5) invalid.push(`${text.slice(0, 60)} (${ratio.toFixed(2)}:1)`);
+    }
+    return [...new Set(invalid)];
+  });
+  expect.soft(violations, `${label} body text contrast`).toEqual([]);
+}
+
+for (const [width, height] of sizes) {
+  test(`${width}x${height} responsive page evidence`, async ({ page, context }, info) => {
+    await page.setViewportSize({ width, height });
+    await stubCafe(context);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    async function capture(title) {
+      await overflow(page, title);
+      await contrast(page, title);
+      await page.screenshot({ path: info.outputPath(`${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`), animations: "disabled" });
+    }
+
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "BrewStock", exact: true })).toBeVisible();
+    await capture("Login");
+    await login(page);
+    await expect(page.locator(".brew-toast")).toHaveCount(0);
+    for (const [name, ready] of pages) {
+      await test.step(name, async () => {
+        await navigate(page, name, ready);
+        await capture(name);
+      });
+    }
+    await page.goto("/menu/1");
+    await expect(page.getByText("Flat white", { exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
+    await capture("Customer QR menu");
+    expect(errors).toEqual([]);
+  });
+}
+
+test("phone keyboard, dialogs, order lists and checkout", async ({ page, context }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await stubCafe(context);
+  await page.goto("/");
+  await login(page, true);
+  await navigate(page, "Inventory", "Arabica coffee beans", true);
+  const details = page.getByRole("button", { name: "Show details" }).first();
+  await details.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Hide details" })).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Filters" }).click();
+  await expect(page.getByRole("dialog", { name: "Filters" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Close dialog" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("textbox", { name: "Search inventory" })).toBeFocused();
+  const focus = await page.getByRole("textbox", { name: "Search inventory" }).evaluate(element => getComputedStyle(element).outlineWidth);
+  expect(parseFloat(focus)).toBeGreaterThanOrEqual(2);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Filters" })).toBeFocused();
+
+  await navigate(page, "Orders", "Alex Chen", true);
+  await page.getByRole("button", { name: "Collect Payment" }).first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Collect Payment — Order #21" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("group", { name: "Order status" }).getByRole("button", { name: /^Completed/ }).click();
+  await expect(page.getByText("Maya Singh", { exact: true })).toBeVisible();
+  await navigate(page, "POS Counter", "Flat white", true);
+  await page.getByRole("button", { name: "Add Flat white" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /View order/ }).click();
+  const cart = page.getByRole("dialog", { name: "Current order" });
+  await expect(cart).toBeVisible();
+  await cart.getByRole("button", { name: "Increase quantity" }).focus();
+  await page.keyboard.press("Space");
+  await overflow(page, "POS cart sheet");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /View order \(2\)/ })).toBeVisible();
+
+  await page.goto("/menu/1");
+  await page.getByRole("button", { name: /Add/ }).first().click();
+  await page.getByRole("button", { name: /View Cart/ }).click();
+  await expect(page.getByRole("dialog", { name: "Your order" })).toBeVisible();
+  await overflow(page, "QR order sheet");
+  await contrast(page, "QR order sheet");
+  await page.getByRole("button", { name: "Place order" }).click();
+  await expect(page.getByText("Your order #22 has been received")).toBeVisible();
+  expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+  const durations = await page.evaluate(() => [...document.querySelectorAll("button")].map(button => getComputedStyle(button).transitionDuration));
+  expect(durations.every(value => parseFloat(value) <= 0.001)).toBe(true);
+});
+
+test("sign-in distinguishes rejected credentials from a blocked connection", async ({ page, context }) => {
+  await stubCafe(context);
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Email or username", exact: true }).fill(credentials.email);
+  const password = page.getByLabel("Password", { exact: true });
+  const submit = page.getByRole("button", { name: "Sign in", exact: true }).last();
+  await password.fill("incorrect-test-password");
+  await submit.click();
+  await expect(page.getByText("Invalid credentials", { exact: true })).toBeVisible();
+
+  await page.route("http://127.0.0.1:8000/auth/login", route => route.abort("failed"));
+  await password.fill(credentials.password);
+  await submit.click();
+  await expect(page.getByText("Could not reach the BrewStock server. Try again.", { exact: true })).toBeVisible();
+});
+
+test("sidebar preference and portrait tablet cart", async ({ page, context }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await stubCafe(context, { layout: "sidebar" });
+  await page.goto("/");
+  await login(page);
+  await expect(page.getByRole("complementary").getByRole("navigation")).toBeVisible();
+  await navigate(page, "POS Counter", "Flat white");
+  await expect(page.getByRole("button", { name: /View order/ })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.getByRole("complementary", { name: "Current order" })).toBeVisible();
+  await overflow(page, "Landscape POS with sidebar");
+});
+
+for (const scenario of ["empty", "failure"]) {
+  test(`API ${scenario} states`, async ({ page, context }) => {
+    await stubCafe(context, { scenario });
+    await page.goto("/");
+    await login(page);
+    const failure = scenario === "failure";
+    await expect(page.getByText(failure ? "Could not load the dashboard" : "All items are stocked", { exact: true })).toBeVisible();
+    await navigate(page, "Suppliers", failure ? "Could not load suppliers" : "No suppliers found");
+    await page.goto("/menu/1");
+    await expect(page.getByText(failure ? "Could not load the menu" : "No items available", { exact: true })).toBeVisible();
+  });
+}
