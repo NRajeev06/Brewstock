@@ -1,15 +1,10 @@
-import { useEffect, useState } from "react";
+import useCafeQuery from "../useCafeQuery";
 import { Download } from "lucide-react";
 import { getDashboard, exportCSV } from "../api";
 import { Badge, Button, EmptyState, Panel, Skeleton, Table } from "../components/UI";
 
 export default function Dashboard({ settings }) {
-  const [stats, setStats] = useState(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    getDashboard().then(setStats).catch(() => setError(true));
-  }, []);
+  const { data: stats, error, stale, refresh } = useCafeQuery("/reports/dashboard", getDashboard);
 
   if (error) return <EmptyState title="Could not load the dashboard" error />;
   if (!stats) return <Skeleton label="Loading dashboard" />;
@@ -24,6 +19,7 @@ export default function Dashboard({ settings }) {
 
   return (
     <div className="page-pad page-scroll">
+      {stale && <p role="status">Showing the last dashboard update. <Button onClick={refresh}>Retry</Button></p>}
       <dl className="grid-4 metric-strip">
         {metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>

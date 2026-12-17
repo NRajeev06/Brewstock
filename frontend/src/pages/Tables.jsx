@@ -1,8 +1,9 @@
 import { UserRound as UIUserRound, X as UIX } from "lucide-react";
 import { Button, EmptyState, Skeleton } from "../components/UI";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import useCafeQuery from "../useCafeQuery";
 import { getTables, createTable, updateTable, deleteTable } from "../api";
-import Modal, { Field, Input, Select, ModalButtons } from "../components/Modal";
+import Modal, { Field, Input, ModalButtons } from "../components/Modal";
 import toast from "react-hot-toast";
 
 const STATUS_STYLE = {
@@ -15,39 +16,26 @@ const BLANK = { name: "", capacity: 4 };
 const RESERVE_BLANK = { reserved_name: "", reserved_phone: "", reserved_time: "" };
 
 export default function Tables() {
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [tables, setTables] = useState([]);
+  const { data: tables = [], loading, error: loadError, stale, refresh } =
+    useCafeQuery("/tables/", getTables, { interval: 30000 });
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState(BLANK);
   const [reserveModal, setReserveModal] = useState(null);
   const [reserveForm, setReserveForm] = useState(RESERVE_BLANK);
-  const [saving, setSaving] = useState(false);
-
-  const load = () => {
-    setLoadError(false);
-    return getTables().then(setTables).catch(() => setLoadError(true)).finally(() => setLoading(false));
-  };
-  useEffect(() => { load(); }, []);
-
-  useEffect(() => {
-    const interval = setInterval(load, 30000);
-    return () => clearInterval(interval);
-  }, []);
+  const adding = tables.some(table => table.id === "new");
 
   const handleAddTable = async () => {
     if (!form.name.trim()) return toast.error("Table name required");
-    setSaving(true);
+    const capacity = Number(form.capacity);
+    if (!Number.isInteger(capacity) || capacity < 1) return toast.error("Enter a valid seating capacity");
+    setModal(false);
     try {
-      await createTable({ ...form, capacity: parseInt(form.capacity) });
+      await createTable({ name: form.name.trim(), capacity });
       toast.success("Table added!");
-      setModal(false);
       setForm(BLANK);
-      load();
-    } catch (e) {
+    } catch {
       toast.error("Failed to add table");
-    } finally {
-      setSaving(false);
+      setModal(true);
     }
   };
 
@@ -56,30 +44,41 @@ export default function Tables() {
       setReserveModal(table);
       return;
     }
-    await updateTable(table.id, { status, reserved_name: null, reserved_phone: null, reserved_time: null });
-    toast.success(`${table.name} marked ${status}`);
-    load();
+    if (status === table.status) return;
+    try {
+      await updateTable(table.id, { status, reserved_name: null, reserved_phone: null, reserved_time: null });
+      toast.success(`${table.name} marked ${status}`);
+    } catch {
+      toast.error(`Could not change ${table.name}. Previous status restored.`);
+    }
   };
 
   const handleReserve = async () => {
     if (!reserveForm.reserved_name.trim()) return toast.error("Customer name required");
-    await updateTable(reserveModal.id, {
+    const reservation = {
       status: "reserved",
       reserved_name: reserveForm.reserved_name,
       reserved_phone: reserveForm.reserved_phone || null,
       reserved_time: reserveForm.reserved_time ? new Date(reserveForm.reserved_time).toISOString() : null,
-    });
-    toast.success(`${reserveModal.name} reserved!`);
+    };
     setReserveModal(null);
     setReserveForm(RESERVE_BLANK);
-    load();
+    try {
+      await updateTable(reserveModal.id, reservation);
+      toast.success(`${reserveModal.name} reserved!`);
+    } catch {
+      toast.error(`Could not reserve ${reserveModal.name}. Previous status restored.`);
+    }
   };
 
   const handleDelete = async (id, name) => {
     if (!confirm(`Delete ${name}?`)) return;
-    await deleteTable(id);
-    toast.success("Table deleted");
-    load();
+    try {
+      await deleteTable(id);
+      toast.success("Table deleted");
+    } catch {
+      toast.error(`Could not delete ${name}`);
+    }
   };
 
   const counts = {
@@ -95,20 +94,21 @@ export default function Tables() {
         <dl className="inventory-counts">
           {Object.entries(counts).map(([status, count]) => <div key={status}><dt>{STATUS_STYLE[status].label}</dt><dd>{count}</dd></div>)}
         </dl>
-        <Button variant="primary" onClick={() => setModal(true)}>Add table</Button>
+        <Button variant="primary" disabled={loading || loadError || adding} onClick={() => setModal(true)}>Add table</Button>
       </div>
 
       {/* Table Grid */}
-      {loading ? <Skeleton label="Loading tables" /> : loadError ? <EmptyState title="Could not load tables" error /> : tables.length === 0 ? <EmptyState title="No tables yet" /> : (
+      {stale && <p role="status">Showing last known table status. <Button onClick={refresh}>Retry</Button></p>}
+      {loading ? <Skeleton label="Loading tables" /> : loadError ? <EmptyState title="Could not load tables" error><Button onClick={refresh}>Retry</Button></EmptyState> : tables.length === 0 ? <EmptyState title="No tables yet" /> : (
         <div className="floor-grid">
           {tables.map(table => {
             const style = STATUS_STYLE[table.status] || STATUS_STYLE.available;
             return (
-              <article className="floor-table" key={table.id} style={{
+              <article className="floor-table" key={table.id} aria-busy={!!table.pending} style={{
                 background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)",
                 padding: 20, position: "relative"
               }}>
-                <button aria-label={`Delete ${table.name}`} data-icon-only="" onClick={() => handleDelete(table.id, table.name)} style={{
+                <button aria-label={`Delete ${table.name}`} disabled={!!table.pending} data-icon-only="" onClick={() => handleDelete(table.id, table.name)} style={{
                   position: "absolute", top: 10, right: 10, border: "none", background: "none",
                   color: "var(--text-secondary)", fontSize: 16, cursor: "pointer"
                 }}><UIX aria-hidden="true" /></button>
@@ -116,10 +116,10 @@ export default function Tables() {
                 <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", textAlign: "center", marginBottom: 2 }}>{table.name}</div>
                 <div style={{ fontSize: 12, color: "var(--text-secondary)", textAlign: "center", marginBottom: 12 }}>{table.capacity} seats</div>
 
-                <div style={{
+                <div role="status" style={{
                   background: style.bg, color: style.text, padding: "6px 0",
                   borderRadius: 8, textAlign: "center", fontWeight: 700, fontSize: 12, marginBottom: 12
-                }}>{style.label}</div>
+                }}>{style.label}{table.pending && ` · ${table.pending}`}</div>
 
                 {table.status === "reserved" && table.reserved_name && (
                   <div style={{ fontSize: 12, color: "var(--text-secondary)", textAlign: "center", marginBottom: 12 }}>
@@ -130,7 +130,7 @@ export default function Tables() {
 
                 <div className="floor-actions">
                   {["available", "occupied", "reserved"].map(s => (
-                    <button key={s} onClick={() => handleStatusChange(table, s)} style={{
+                    <button key={s} disabled={!!table.pending} onClick={() => handleStatusChange(table, s)} style={{
                       flex: 1, padding: "6px 4px", borderRadius: 7, fontSize: 12, fontWeight: 700,
                       border: `1px solid ${table.status === s ? STATUS_STYLE[s].border : "var(--border-color)"}`,
                       background: table.status === s ? STATUS_STYLE[s].bg : "transparent",
@@ -149,7 +149,7 @@ export default function Tables() {
         <Modal title="Add New Table" onClose={() => setModal(false)} width={400}>
           <Field label="Table Name"><Input value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Table 1, T-5" /></Field>
           <Field label="Seating Capacity"><Input type="number" value={form.capacity} onChange={e => setForm(p => ({ ...p, capacity: e.target.value }))} /></Field>
-          <ModalButtons onCancel={() => setModal(false)} onSave={handleAddTable} loading={saving} saveLabel="Add Table" />
+          <ModalButtons onCancel={() => setModal(false)} onSave={handleAddTable} loading={adding} saveLabel="Add Table" />
         </Modal>
       )}
 

@@ -2,6 +2,7 @@ import StoredIcon from "../components/StoredIcon";
 import { Download as UIDownload, FlaskConical as UIFlaskConical, Image as UIImage, Smartphone as UISmartphone, TriangleAlert as UITriangleAlert, Utensils as UIUtensils } from "lucide-react";
 import { EmptyState, Skeleton } from "../components/UI";
 import { useEffect, useState } from "react";
+import useCafeQuery from "../useCafeQuery";
 import {
   API_URL, getCafeId, getMenuItems, getMenuCategories, getMenuQRUrl, createMenuItem, updateMenuItem,
   deleteMenuItem, createMenuCategory, getItems
@@ -17,11 +18,14 @@ const BLANK = {
 const CATEGORY_ICONS = [["☕", "Coffee"], ["🍵", "Tea"], ["🧃", "Juice"], ["🍕", "Pizza"], ["🥪", "Sandwich"], ["🍰", "Cake"], ["🧁", "Cupcake"], ["🍩", "Donut"], ["🥗", "Salad"], ["🍜", "Soup"]];
 
 export default function MenuManagement({ settings }) {
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [items, setItems] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [inventory, setInventory] = useState([]);
+  const menu = useCafeQuery("/menu/items", getMenuItems);
+  const categoryList = useCafeQuery("/menu/categories", getMenuCategories);
+  const stock = useCafeQuery("/items/", getItems);
+  const items = menu.data ?? [];
+  const categories = categoryList.data ?? [];
+  const inventory = stock.data ?? [];
+  const loading = menu.loading || categoryList.loading || stock.loading;
+  const loadError = menu.error || categoryList.error || stock.error;
   const [activeCategory, setActiveCategory] = useState("all");
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState(BLANK);
@@ -33,17 +37,7 @@ export default function MenuManagement({ settings }) {
   const [qrModal, setQrModal] = useState(false);
   const [qrUrl, setQrUrl] = useState(`${window.location.origin}/menu/${cafeId}`);
 
-  const load = async () => {
-    const [menuItems, cats, inv] = await Promise.all([
-      getMenuItems(), getMenuCategories(), getItems()
-    ]);
-    setItems(menuItems);
-    setCategories(cats);
-    setInventory(inv);
-  };
-
   useEffect(() => {
-    load().catch(() => setLoadError(true)).finally(() => setLoading(false));
     getMenuQRUrl(cafeId).then(res => {
       if (res?.url) setQrUrl(res.url);
     }).catch(() => {});
@@ -87,7 +81,7 @@ export default function MenuManagement({ settings }) {
         toast.success("Item added to menu!");
       }
       setModal(null);
-      load();
+      menu.refresh();
     } catch (e) {
       toast.error(e.response?.data?.detail || "Failed to save");
     } finally {
@@ -99,7 +93,7 @@ export default function MenuManagement({ settings }) {
     if (!confirm(`Delete "${name}" from menu?`)) return;
     await deleteMenuItem(id);
     toast.success("Item removed");
-    load();
+    menu.refresh();
   };
 
   const handleAddCategory = async () => {
@@ -108,7 +102,7 @@ export default function MenuManagement({ settings }) {
     toast.success("Category added!");
     setCatModal(false);
     setCatForm({ name: "", icon: "☕" });
-    load();
+    categoryList.refresh();
   };
 
   const addIngredient = () => {
@@ -164,6 +158,7 @@ export default function MenuManagement({ settings }) {
         }}>+ Add Item</button>
       </div>
 
+      {(menu.stale || categoryList.stale || stock.stale) && <p role="status">Could not refresh all menu details. Showing the last update.</p>}
       {loading ? <Skeleton label="Loading menu management" /> : loadError ? <EmptyState title="Could not load menu items" error /> : filtered.length === 0 ? (
         <div style={{ background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)", padding: 60, textAlign: "center", color: "var(--text-secondary)" }}>
           No menu items yet. Add your first item!

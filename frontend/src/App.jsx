@@ -787,7 +787,9 @@ export default function App() {
 
     const onDataChanged = () => loadCounts();
     window.addEventListener("brewstock:data-changed", onDataChanged);
-    const interval = setInterval(loadCounts, 20000);
+    const interval = setInterval(() => {
+      if (!document.hidden) loadCounts();
+    }, 20000);
 
     // Preload lazy route chunks in idle time so tab switching is instant
     const prefetchTimer = setTimeout(() => {

@@ -3,6 +3,7 @@ import { Armchair as UIArmchair, CircleCheck as UICircleCheck, Hourglass as UIHo
 import { RefreshCw } from "lucide-react";
 import { Badge, Button, EmptyState, Skeleton, Tabs } from "../components/UI";
 import { useEffect, useState } from "react";
+import useCafeQuery from "../useCafeQuery";
 import { getOrders, updateOrderStatus, deleteOrder, collectPayment, createPaymentQR, checkPaymentStatus, triggerCardTerminal } from "../api";
 import Modal from "../components/Modal";
 import { printDocumentHtml, buildBillHtml, buildKotHtml } from "../utils/printReceipt";
@@ -28,31 +29,15 @@ const PAYMENT_METHODS = [
 ];
 
 export default function Orders({ settings }) {
-  const [orders, setOrders] = useState([]);
+  const { data: orders = [], loading, error: loadError, stale, refresh: load } =
+    useCafeQuery("/orders/", getOrders, { interval: 15000, reload: () => getOrders(undefined, true) });
   const [filter, setFilter] = useState("all");
-  const [loadError, setLoadError] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [paymentModal, setPaymentModal] = useState(null);
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const [paymentProcess, setPaymentProcess] = useState(null);
   const [upiTimer, setUpiTimer] = useState(180);
   const [upiImage, setUpiImage] = useState("");
   const [upiType, setUpiType] = useState("p2p");
-
-  const load = (force = false) => {
-    if (orders.length === 0) setLoading(true);
-    setLoadError(false);
-    getOrders(filter === "all" ? undefined : filter, force)
-      .then(setOrders)
-      .catch(() => setLoadError(true))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => { load(); }, [filter]);
-
-  useEffect(() => {
-    const interval = setInterval(() => load(true), 15000);
-    return () => clearInterval(interval);
-  }, [filter]);
 
   const handleStatusUpdate = async (id, currentStatus) => {
     const next = STATUS_STYLE[currentStatus]?.next;
@@ -74,6 +59,8 @@ export default function Orders({ settings }) {
   };
 
   const handleCollectPayment = async (method) => {
+    if (recordingPayment) return;
+    setRecordingPayment(true);
     try {
       await collectPayment(paymentModal.id, method);
       toast.success(`Payment collected via ${method.toUpperCase()}!`);
@@ -84,6 +71,8 @@ export default function Orders({ settings }) {
       load();
     } catch (e) {
       toast.error("Failed to record payment");
+    } finally {
+      setRecordingPayment(false);
     }
   };
 
@@ -240,10 +229,11 @@ export default function Orders({ settings }) {
 
   const pending   = orders.filter(o => o.status !== "completed");
   const completed = orders.filter(o => o.status === "completed");
+  const filteredOrders = orders.filter(order => order.status === filter);
 
   const filters = [
     { id: "all", label: "All orders" },
-    { id: "pending", label: `Pending (${pending.length})` },
+    { id: "pending", label: `Pending (${orders.filter(order => order.status === "pending").length})` },
     { id: "completed", label: `Completed (${completed.length})` },
   ];
   const renderOrder = order => (
@@ -256,8 +246,9 @@ export default function Orders({ settings }) {
       <div className="orders-toolbar">
         <Tabs className="orders-desktop-tabs" label="Order status" items={filters} value={filter} onChange={setFilter} />
         <Tabs className="orders-mobile-tabs" label="Order status" items={filters} value={filter} onChange={setFilter} />
-        <Button onClick={() => load(true)}><RefreshCw aria-hidden="true" /> Refresh</Button>
+        <Button onClick={load}><RefreshCw aria-hidden="true" /> Refresh</Button>
       </div>
+      {stale && <p role="status">Could not refresh orders. Showing the last update.</p>}
 
       {loading ? <Skeleton label="Loading orders" /> : loadError ? <EmptyState error title="Could not load orders" /> : filter === "all" ? (
         <div className="orders-columns">
@@ -278,7 +269,7 @@ export default function Orders({ settings }) {
           </div>
         </div>
       ) : (
-        <div className="orders-list">{orders.length ? orders.map(renderOrder) : <EmptyState title={`No ${filter} orders`} />}</div>
+        <div className="orders-list">{filteredOrders.length ? filteredOrders.map(renderOrder) : <EmptyState title={`No ${filter} orders`} />}</div>
       )}
 
       {paymentModal && (
@@ -288,10 +279,16 @@ export default function Orders({ settings }) {
               ? `${paymentProcess.method === 'upi' ? "UPI" : "Card"} Terminal — Order #${paymentModal.id}`
               : `Collect Payment — Order #${paymentModal.id}`
           }
-          onClose={() => { setPaymentModal(null); setPaymentProcess(null); setUpiImage(""); setUpiType("p2p"); }}
+          onClose={() => {
+            if (recordingPayment) return;
+            setPaymentModal(null);
+            setPaymentProcess(null);
+            setUpiImage("");
+            setUpiType("p2p");
+          }}
           width={450}
         >
-          {!paymentProcess ? (
+          {recordingPayment ? <p role="status">Recording payment…</p> : !paymentProcess ? (
             <>
               <div style={{ textAlign: "center", marginBottom: 24 }}>
                 <div style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 4 }}>Amount Due</div>

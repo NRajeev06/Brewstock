@@ -7,10 +7,28 @@ const api = axios.create({ baseURL: API_URL });
 const GET_CACHE_TTL_MS = 15000;
 const _getCache = new Map();
 const _inFlightGets = new Map();
+const listeners = new Set();
+let session = 0;
+
+export function subscribeToCache(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function publish(key, entry) {
+  _getCache.set(key, entry);
+  listeners.forEach(listener => listener());
+}
+
+export function cafeSnapshot(path) {
+  return _getCache.get(_cacheKey(path, { cafe_id: getCafeId() }))?.data;
+}
 
 export function clearApiCache() {
+  session++;
   _getCache.clear();
   _inFlightGets.clear();
+  listeners.forEach(listener => listener());
 }
 
 function _cacheKey(url, params = {}) {
@@ -24,6 +42,7 @@ function _cacheKey(url, params = {}) {
 
 function cachedGet(url, { params = {}, ttl = GET_CACHE_TTL_MS, ...config } = {}) {
   const key = _cacheKey(url, params);
+  const startedIn = session;
   const now = Date.now();
   const cached = _getCache.get(key);
   if (cached && now - cached.ts < ttl) {
@@ -35,11 +54,17 @@ function cachedGet(url, { params = {}, ttl = GET_CACHE_TTL_MS, ...config } = {})
   const req = api
     .get(url, { params, ...config })
     .then((r) => {
-      _getCache.set(key, { ts: Date.now(), data: r.data });
+      // A mutation, a newer request or logout may have retired this read.
+      if (startedIn !== session) throw new Error("Session changed");
+      if (_inFlightGets.get(key) !== req) {
+        // An edit may have replaced this list while the read was pending.
+        return _getCache.get(key)?.data ?? cachedGet(url, { params, ttl, ...config });
+      }
+      publish(key, { ts: Date.now(), data: r.data });
       return r.data;
     })
     .finally(() => {
-      _inFlightGets.delete(key);
+      if (_inFlightGets.get(key) === req) _inFlightGets.delete(key);
     });
   _inFlightGets.set(key, req);
   return req;
@@ -61,6 +86,7 @@ export function getCafeId() {
 }
 
 api.interceptors.request.use((config) => {
+  config.session = session;
   if (!config.skipAuth) {
     const token = localStorage.getItem("admin-token");
     if (token) {
@@ -73,9 +99,46 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (response) => {
+    if (response.config.session !== session) throw new Error("Session changed");
     const method = (response?.config?.method || "get").toLowerCase();
-    if (method !== "get") {
-      clearApiCache();
+    const path = response.config.url.split("?")[0];
+    if (method !== "get" && !path.startsWith("/tables/") && path !== "/items/import/preview") {
+      if (path === "/auth/login" || path === "/auth/register") {
+        clearApiCache();
+      } else {
+        // Invalidate only affected lists. A menu edit, for example, leaves
+        // the floor plan and inventory counts usable.
+        const resource = path.split("/")[1];
+        const affected = {
+          menu: ["menu", "orders", "reports"],
+          orders: ["orders", "tables", "items", "stock", "reports", "revenue", "customers"],
+          items: ["items", "reports", "stock", "menu"],
+          stock: ["items", "stock", "reports"],
+          suppliers: ["suppliers", "items", "reports"],
+          customers: ["customers", "orders"],
+          auth: ["auth"],
+        }[resource];
+        for (const key of new Set([..._getCache.keys(), ..._inFlightGets.keys()])) {
+          if (affected && !affected.includes(key.split("/")[1])) continue;
+          const entry = _getCache.get(key);
+          if (entry) entry.ts = 0;
+          _inFlightGets.delete(key);
+        }
+        // Status and payment responses contain the confirmed OrderOut.
+        // Apply them before a background refresh can expose old actions.
+        const match = path.match(/^\/orders\/(\d+)(?:\/(?:status|payment))?$/);
+        if (match) {
+          const key = _cacheKey("/orders/", { cafe_id: getCafeId() });
+          const entry = _getCache.get(key);
+          const id = Number(match[1]);
+          if (entry) {
+            const data = method === "delete"
+              ? entry.data.filter(order => order.id !== id)
+              : entry.data.map(order => order.id === id ? response.data : order);
+            publish(key, { ...entry, data });
+          }
+        }
+      }
       window.dispatchEvent(new Event("brewstock:data-changed"));
     }
     return response;
@@ -83,7 +146,7 @@ api.interceptors.response.use(
   (error) => {
     const status = error?.response?.status;
     const url = error?.config?.url || "";
-    if (status === 401 && !error?.config?.skipAuth && !url.includes("/auth/login")) {
+    if (status === 401 && error.config?.session === session && !error.config.skipAuth && !url.includes("/auth/login")) {
       clearApiCache();
       localStorage.removeItem("admin-token");
       window.dispatchEvent(new Event("auth:unauthorized"));
@@ -203,17 +266,52 @@ export const triggerCardTerminal = (id) =>
   api.post(`/orders/${id}/trigger-card-terminal`).then(r => r.data);
 
 // ── Tables ────────────────────────────────────────
-export const getTables = () =>
-  cachedGet("/tables/", { params: { cafe_id: getCafeId() }, ttl: 10000 });
+export function getTables() {
+  const tables = cafeSnapshot("/tables/");
+  if (tables?.some(table => table.pending)) return Promise.resolve(tables);
+  return cachedGet("/tables/", { params: { cafe_id: getCafeId() }, ttl: 10000 });
+}
 
-export const createTable = (data) =>
-  api.post("/tables/", { ...data, cafe_id: getCafeId() }).then(r => r.data);
+// Keep independent edits on different tables, including across navigation.
+// Only the request that owns a pending row can confirm or roll it back.
+async function saveTable(id, changes, request) {
+  const key = _cacheKey("/tables/", { cafe_id: getCafeId() });
+  const entry = _getCache.get(key);
+  const previous = entry?.data.find(table => table.id === id);
+  if (!entry || previous?.pending) throw new Error("Table list is not ready");
+  const pending = { ...previous, ...changes, id, pending: changes ? "Saving…" : "Deleting…" };
+  _inFlightGets.delete(key);
+  const data = previous ? entry.data.map(row => row === previous ? pending : row) : [...entry.data, pending];
+  publish(key, { ...entry, data });
+
+  function settle(row) {
+    const current = _getCache.get(key);
+    if (!current?.data.includes(pending)) return;
+    const next = row
+      ? current.data.map(item => item === pending ? row : item)
+      : current.data.filter(item => item !== pending);
+    if (!previous && row) next.sort((a, b) => a.name.localeCompare(b.name));
+    publish(key, { ...current, data: next });
+  }
+
+  try {
+    const response = await request();
+    settle(response.data || null);
+    return response.data;
+  } catch (error) {
+    settle(previous);
+    throw error;
+  }
+}
+
+export const createTable = data =>
+  saveTable("new", { ...data, status: "available" }, () => api.post("/tables/", { ...data, cafe_id: getCafeId() }));
 
 export const updateTable = (id, data) =>
-  api.patch(`/tables/${id}`, data).then(r => r.data);
+  saveTable(id, data, () => api.patch(`/tables/${id}`, data));
 
-export const deleteTable = (id) =>
-  api.delete(`/tables/${id}`);
+export const deleteTable = id =>
+  saveTable(id, null, () => api.delete(`/tables/${id}`));
 // ── Revenue ───────────────────────────────────────
 export const getRevenueSummary = (period) =>
   cachedGet("/revenue/summary", { params: { cafe_id: getCafeId(), period } });

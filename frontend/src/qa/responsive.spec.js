@@ -180,6 +180,153 @@ test("phone keyboard, dialogs, order lists and checkout", async ({ page, context
   expect(durations.every(value => parseFloat(value) <= 0.001)).toBe(true);
 });
 
+test("table changes respond before the server and recover without refetching unrelated lists", async ({ page, context }) => {
+  await stubCafe(context);
+  await page.goto("/");
+  await login(page);
+  await navigate(page, "Tables", "Window 4");
+  const reads = [];
+  page.on("request", request => {
+    if (request.method() === "GET" && request.url().startsWith("http://127.0.0.1:8000/")) {
+      reads.push(new URL(request.url()).pathname);
+    }
+  });
+  const replies = [];
+  await page.route("**/tables/1", async route => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const status = await new Promise(resolve => replies.push(resolve));
+    await route.fulfill({
+      status, headers: { "access-control-allow-origin": "*" },
+      json: status === 200
+        ? { id: 1, name: "Window 4", capacity: 4, status: "occupied" }
+        : { detail: "Could not save" },
+    });
+  });
+  const card = page.locator(".floor-table").filter({ hasText: "Window 4" });
+  const occupied = card.getByRole("button", { name: "Occupied" });
+  await occupied.click();
+  await expect(occupied).toHaveAttribute("aria-pressed", "true");
+  await expect(occupied).toBeDisabled();
+  await expect(card.getByRole("status")).toContainText("Saving");
+  await expect.poll(() => replies.length).toBe(1);
+  replies.shift()(200);
+  await expect(occupied).toBeEnabled();
+  await card.getByRole("button", { name: "Available" }).click();
+  await expect(occupied).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => replies.length).toBe(1);
+  replies.shift()(503);
+  await expect(occupied).toHaveAttribute("aria-pressed", "true");
+  await expect(occupied).toBeEnabled();
+  expect(reads).toEqual([]);
+});
+
+test("returning to Tables keeps the last floor plan visible during a slow refresh", async ({ page, context }) => {
+  await stubCafe(context);
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  await page.goto("/");
+  await login(page);
+  await navigate(page, "Tables", "Window 4");
+  await navigate(page, "Orders", "Alex Chen");
+  await page.clock.setFixedTime(now + 11000);
+
+  const delayed = Promise.withResolvers();
+  await page.route("**/tables/?*", async route => {
+    await delayed.promise;
+    await route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: [{ id: 1, name: "Window 4", status: "occupied", capacity: 4 }],
+    });
+  });
+  const refresh = page.waitForRequest("**/tables/?*");
+  await navigate(page, "Tables");
+  await refresh;
+  const card = page.locator(".floor-table").filter({ hasText: "Window 4" });
+  await expect(card.getByRole("status")).toHaveText("Available");
+  delayed.resolve();
+  await expect(card.getByRole("status")).toHaveText("Occupied");
+});
+
+test("POS shows products before categories arrive and requests tables only on demand", async ({ page, context }) => {
+  await stubCafe(context);
+  const delayed = Promise.withResolvers();
+  await page.route("**/menu/categories?*", async route => {
+    await delayed.promise;
+    await route.fallback();
+  });
+  const tables = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/tables/") tables.push(request.url());
+  });
+  await page.goto("/");
+  await login(page);
+  await navigate(page, "POS Counter", "Flat white");
+  expect(tables).toHaveLength(0);
+  delayed.resolve();
+  await page.getByRole("button", { name: "Select Table" }).click();
+  await expect(page.getByRole("dialog").getByText("Window 4")).toBeVisible();
+  expect(tables).toHaveLength(1);
+});
+
+test("POS does not offer an expired table while confirming availability", async ({ page, context }) => {
+  await stubCafe(context);
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  await page.goto("/");
+  await login(page);
+  await navigate(page, "Tables", "Window 4");
+  await navigate(page, "POS Counter", "Flat white");
+  await page.clock.setFixedTime(now + 11000);
+  const delayed = Promise.withResolvers();
+  await page.route("**/tables/?*", async route => {
+    await delayed.promise;
+    await route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: [{ id: 1, name: "Window 4", status: "occupied", capacity: 4 }],
+    });
+  });
+  const refresh = page.waitForRequest("**/tables/?*");
+  await page.getByRole("button", { name: "Select Table" }).click();
+  await refresh;
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Window 4")).toHaveCount(0);
+  delayed.resolve();
+  await expect(dialog.getByText("All tables are occupied or reserved")).toBeVisible();
+});
+
+test("order tabs filter locally and payment waits for confirmation even on a slow connection", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCafe(context);
+  await page.goto("/");
+  await login(page);
+  await navigate(page, "Orders", "Alex Chen");
+  const delayed = Promise.withResolvers();
+  let reads = 0;
+  await page.route("**/orders/?*", async route => {
+    reads++;
+    await route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" }, json: {} });
+  });
+  await page.route("**/orders/21/payment", async route => {
+    await delayed.promise;
+    await route.fallback();
+  });
+  const tabs = page.getByRole("group", { name: "Order status" });
+  await tabs.getByRole("button", { name: /^Completed/ }).click();
+  await expect(page.getByText("Maya Singh")).toBeVisible();
+  await tabs.getByRole("button", { name: /^Pending/ }).click();
+  await expect(page.getByText("Alex Chen")).toBeVisible();
+  expect(reads).toBe(0);
+  await page.getByRole("button", { name: "Collect Payment" }).click();
+  await page.getByRole("button", { name: /Cash/ }).click();
+  await expect(page.getByText("Recording payment…")).toBeVisible();
+  await expect(page.getByText("Unpaid")).toBeVisible();
+  delayed.resolve();
+  await expect(page.getByText(/Could not refresh orders/)).toBeVisible();
+  await expect(page.getByText("Paid via CASH")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Collect Payment" })).toHaveCount(0);
+});
+
 test("sign-in distinguishes rejected credentials from a blocked connection", async ({ page, context }) => {
   await stubCafe(context);
   await page.goto("/");

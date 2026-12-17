@@ -2,7 +2,8 @@ import StoredIcon from "../components/StoredIcon";
 import { Armchair as UIArmchair, Banknote as UIBanknote, ChartColumn as UIChartColumn, Circle as UICircle, CreditCard as UICreditCard, Package as UIPackage, PartyPopper as UIPartyPopper, Printer as UIPrinter, ShoppingCart as UIShoppingCart, Smartphone as UISmartphone, Star as UIStar, UserRound as UIUserRound, Utensils as UIUtensils } from "lucide-react";
 import { Button, EmptyState, Skeleton, Tabs } from "../components/UI";
 import { useEffect, useState } from "react";
-import { createOrder, getTables, updateTable, getDailySettlement, searchCustomerByPhone, createCustomer, getMenuCategories, getMenuItems } from "../api";
+import { createOrder, getTables, getDailySettlement, searchCustomerByPhone, createCustomer, getMenuCategories, getMenuItems } from "../api";
+import useCafeQuery from "../useCafeQuery";
 import Modal from "../components/Modal";
 import { printDocumentHtml, buildKotHtml, buildSettlementHtml } from "../utils/printReceipt";
 import toast from "react-hot-toast";
@@ -11,19 +12,24 @@ const GST_RATE = 0.05;
 
 const cartLayout = window.matchMedia("(width < 768px), (768px <= width < 1024px) and (orientation: portrait)");
 export default function POS({ settings, setPage }) {
-  const [categories, setCategories] = useState([]);
-  const [items, setItems] = useState([]);
-  const [tables, setTables] = useState([]);
+  const menu = useCafeQuery("/menu/items", getMenuItems);
+  const categoryList = useCafeQuery("/menu/categories", getMenuCategories);
+  const categories = categoryList.data ?? [];
+  const items = (menu.data ?? []).filter(item => item.is_available);
   const [activeCategory, setActiveCategory] = useState("all");
   const [cart, setCart] = useState([]);
   const [orderType, setOrderType] = useState("dine_in");
   const [selectedTable, setSelectedTable] = useState(null);
   const [showTablePicker, setShowTablePicker] = useState(false);
+  const tableList = useCafeQuery("/tables/", getTables, { manual: true });
+  const openTablePicker = () => {
+    tableList.refresh();
+    setShowTablePicker(true);
+  };
+  const tables = tableList.data ?? [];
   const [customer, setCustomer] = useState("");
   const [note, setNote] = useState("");
   const [search, setSearch] = useState("");
-  const [loadError, setLoadError] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
 
   // Settlement modal states
@@ -52,22 +58,6 @@ export default function POS({ settings, setPage }) {
     cartLayout.addEventListener("change", update);
     return () => cartLayout.removeEventListener("change", update);
   }, []);
-
-  const load = () => {
-    setLoadError(false);
-    Promise.all([
-      getMenuCategories(),
-      getMenuItems(),
-      getTables(),
-    ]).then(([cats, menuItems, tbls]) => {
-      setCategories(cats);
-      setItems(menuItems.filter(i => i.is_available));
-      setTables(tbls);
-      setLoading(false);
-    }).catch(() => { setLoadError(true); setLoading(false); });
-  };
-
-  useEffect(() => { load(); }, []);
 
   const handleOpenSettlement = () => {
     setLoadingSettlement(true);
@@ -168,7 +158,7 @@ export default function POS({ settings, setPage }) {
   const placeOrder = async () => {
     if (cart.length === 0) return;
     if (orderType === "dine_in" && !selectedTable) {
-      setShowTablePicker(true);
+      openTablePicker();
       return;
     }
     setPlacing(true);
@@ -192,10 +182,7 @@ export default function POS({ settings, setPage }) {
         }))
       });
 
-      if (orderType === "dine_in" && selectedTable?.id) {
-        await updateTable(selectedTable.id, { status: "occupied" }).catch(() => {});
-      }
-
+      // Both backends mark the table occupied in the order transaction.
       printKOT(newOrder, cart, orderType, selectedTable, customer, note);
 
       toast.success("Order placed & KOT printed!");
@@ -210,7 +197,6 @@ export default function POS({ settings, setPage }) {
       setNote("");
       setSelectedTable(null);
       setMobileCartOpen(false);
-      load();
 
       if (setPage) {
         setPage("orders");
@@ -222,10 +208,10 @@ export default function POS({ settings, setPage }) {
     }
   };
 
-  if (loading) return <Skeleton label="Loading POS" />;
-  if (loadError) return <EmptyState title="Could not load the POS" error><Button onClick={load}>Retry</Button></EmptyState>;
+  if (menu.loading) return <Skeleton label="Loading POS" />;
+  if (menu.error) return <EmptyState title="Could not load the POS" error><Button onClick={menu.refresh}>Retry</Button></EmptyState>;
 
-  const availableTables = tables.filter(t => t.status === "available");
+  const availableTables = tables.filter(t => !t.pending && t.status === "available");
   const totalCartItems = cart.reduce((s, c) => s + c.qty, 0);
 
   const cartContent = (
@@ -373,6 +359,8 @@ export default function POS({ settings, setPage }) {
 
       {/* Left — Menu */}
       <div className="pos-menu-pane">
+        {menu.stale && <p role="status">Showing the last menu update. <Button onClick={menu.refresh}>Retry</Button></p>}
+        {(categoryList.error || categoryList.stale) && <p role="status">Could not refresh categories. <Button onClick={categoryList.refresh}>Retry</Button></p>}
 
         {/* Top bar */}
         <div style={{ background: "var(--bg-card)", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: "1px solid var(--border-color)" }}>
@@ -380,7 +368,7 @@ export default function POS({ settings, setPage }) {
             value={orderType} onChange={type => { setOrderType(type); if (type === "takeaway") setSelectedTable(null); }} />
 
           {orderType === "dine_in" && (
-            <button onClick={() => setShowTablePicker(true)} style={{
+            <button onClick={openTablePicker} style={{
               padding: "9px 14px", borderRadius: 10, whiteSpace: "nowrap",
               border: `1px solid ${selectedTable ? "var(--accent-color)" : "var(--border-color)"}`,
               background: selectedTable ? "rgba(249,115,22,0.12)" : "var(--bg-app)",
@@ -550,7 +538,9 @@ export default function POS({ settings, setPage }) {
       {/* Table Picker Modal */}
       {showTablePicker && (
         <Modal title="Select a table" onClose={() => setShowTablePicker(false)}>
-            {tables.length === 0 ? (
+            {tableList.loading ? <Skeleton label="Loading tables" /> : tableList.error || tableList.stale ? (
+              <EmptyState title="Could not confirm table availability" error><Button onClick={tableList.refresh}>Retry</Button></EmptyState>
+            ) : tables.length === 0 ? (
               <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: "30px 10px", lineHeight: 1.6 }}>
                 <div style={{ fontSize: 28, marginBottom: 8 }}><UIArmchair aria-hidden="true" /></div>
                 <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>No tables found in system</div>

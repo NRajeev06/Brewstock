@@ -2,6 +2,7 @@ import { Download as UIDownload, FileText as UIFileText, Trash2 as UITrash2, Tri
 import { ListFilters, ResponsiveRow } from "../components/ResponsiveList";
 import { EmptyState, Skeleton, Table } from "../components/UI";
 import { useEffect, useState, useRef } from "react";
+import useCafeQuery from "../useCafeQuery";
 import { getItems, createItem, updateItem, deleteItem, clearAllItems, getSuppliers, previewImportInventory, importCSV, exportCSV, downloadSampleCSV } from "../api";
 import Modal, { Field, Input, Select, ModalButtons } from "../components/Modal";
 import toast from "react-hot-toast";
@@ -24,9 +25,8 @@ const IMPORT_FIELD_OPTIONS = [
 ];
 
 export default function Inventory({ settings }) {
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [items, setItems] = useState([]);
+  const { data: items = [], loading, error: loadError, stale, refresh: load } =
+    useCafeQuery("/items/", getItems);
   const [suppliers, setSuppliers] = useState([]);
   const [search, setSearch] = useState("");
   const [filterLow, setFilterLow] = useState(false);
@@ -117,13 +117,7 @@ export default function Inventory({ settings }) {
     }
   };
 
-  const load = () => {
-    setLoadError(false);
-    return getItems().then(setItems).catch(() => setLoadError(true)).finally(() => setLoading(false));
-  };
-
   useEffect(() => {
-    load();
     getSuppliers().then(setSuppliers).catch(() => toast.error("Could not load suppliers"));
   }, []);
 
@@ -242,6 +236,7 @@ export default function Inventory({ settings }) {
       </div>
 
       <div style={{ background: "var(--bg-card)", borderRadius: 8, border: "1px solid var(--border-color)", overflow: "hidden" }}>
+        {stale && <p role="status">Showing last known stock. <button onClick={load}>Retry</button></p>}
         {loading ? <Skeleton label="Loading inventory" /> : loadError ? <EmptyState title="Could not load inventory" error /> : filtered.length === 0 ? (
           <div style={{ padding: 60, textAlign: "center", color: "var(--text-secondary)" }}>
             No items found. {items.length === 0 && "Add your first item to get started!"}
