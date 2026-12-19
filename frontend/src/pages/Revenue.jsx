@@ -1,9 +1,12 @@
 import { Banknote, Smartphone, CreditCard as UICreditCard, Eye as UIEye, ReceiptText as UIReceiptText, Trophy as UITrophy } from "lucide-react";
 import { ListFilters, ResponsiveRow } from "../components/ResponsiveList";
-import { EmptyState, Skeleton } from "../components/UI";
+import { Button, EmptyState, Skeleton } from "../components/UI";
 import { useEffect, useState, useMemo } from "react";
-import { getRevenueSummary } from "../api";
+import { apiError, exportRevenueCSV, getRevenueSummary } from "../api";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
+import { BillAmounts } from "../components/BillingSummary";
+import { formatMoney } from "../billingView";
+import toast from "react-hot-toast";
 import Modal from "../components/Modal";
 
 const PERIODS = [
@@ -118,6 +121,15 @@ export default function Revenue({ settings }) {
             <div><dt>Completed orders</dt><dd>{data.completed_orders_count ?? data.total_orders}</dd></div>
             <div><dt>Average bill</dt><dd>{currencySymbol}{data.avg_bill.toFixed(0)}</dd></div>
           </dl>
+          <section className="revenue-charges">
+            <h2>Charges collected</h2>
+            <dl className="bill-amounts">
+              {Object.entries(data.charges_by_name || {}).map(([name, amount]) =>
+                <div key={name}><dt>{name}</dt><dd>{formatMoney(amount, currencySymbol)}</dd></div>)}
+              <div><dt>Total charges</dt><dd>{formatMoney(data.total_charges_collected ?? 0, currencySymbol)}</dd></div>
+            </dl>
+            <Button onClick={() => exportRevenueCSV(period).catch(error => toast.error(apiError(error)))}>Export revenue CSV</Button>
+          </section>
           <p className="revenue-upi">Paid via UPI <strong>{currencySymbol}{(data.payment_breakdown.upi || 0).toFixed(0)}</strong></p>
 
           <div className="grid-2" style={{ marginBottom: 20 }}>
@@ -518,6 +530,11 @@ export default function Revenue({ settings }) {
                 {currencySymbol}{selectedOrder.total_amount.toFixed(2)}
               </span>
             </div>
+              {selectedOrder.bill_business_name && <p>{selectedOrder.bill_business_name}</p>}
+              {selectedOrder.bill_gstin && <p>GSTIN {selectedOrder.bill_gstin}</p>}
+              {selectedOrder.subtotal == null && <p>Legacy order</p>}
+              <BillAmounts bill={selectedOrder} currency={currencySymbol} />
+
 
             {/* Close button */}
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}>

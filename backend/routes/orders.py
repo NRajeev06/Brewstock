@@ -1,448 +1,222 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.orm import Session, joinedload
 from datetime import datetime
-from typing import Optional
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload, selectinload
+
+import models
+import schemas
+from billing import money, payment_preview, price_order
 from database import get_db
-from security import require_owner, get_optional_owner, check_public_order_rate_limit, get_owner_cafe_id
-import models, schemas
+from rate_limits import enforce
+from security import get_optional_owner, require_account
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
+VALID_STATUSES = ("pending", "preparing", "ready", "completed")
 
-VALID_STATUSES = ["pending", "preparing", "ready", "completed"]
-VALID_PAYMENT_METHODS = ["cash", "card", "upi"]
+
+def order_query(db, cafe_id):
+    return db.query(models.Order).filter_by(cafe_id=cafe_id)
+
+
+def find_order(db, cafe_id, order_id, lock=False):
+    query = order_query(db, cafe_id).filter_by(id=order_id)
+    if lock:
+        query = query.with_for_update()
+    order = query.first()
+    if order is None:
+        raise HTTPException(404, "Order not found")
+    return order
 
 
 @router.get("/", response_model=list[schemas.OrderOut])
-def get_orders(cafe_id: int = 1, status: str = None, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
-    cafe_id = get_owner_cafe_id(owner)
-    query = (
-        db.query(models.Order)
-        .options(
-            joinedload(models.Order.customer),
-            joinedload(models.Order.order_items)
-            .joinedload(models.OrderItem.menu_item)
-            .joinedload(models.MenuItem.category),
-            joinedload(models.Order.order_items)
-            .joinedload(models.OrderItem.menu_item)
-            .joinedload(models.MenuItem.ingredients),
-        )
-        .filter(models.Order.cafe_id == cafe_id)
-    )
+def get_orders(status: str | None = None, db: Session = Depends(get_db), owner=Depends(require_account)):
+    query = order_query(db, owner["cafe_id"]).options(
+        joinedload(models.Order.customer), selectinload(models.Order.charges),
+        selectinload(models.Order.order_items).joinedload(models.OrderItem.menu_item).joinedload(models.MenuItem.category),
+        selectinload(models.Order.order_items).joinedload(models.OrderItem.menu_item).selectinload(models.MenuItem.ingredients))
     if status:
-        query = query.filter(models.Order.status == status)
+        query = query.filter_by(status=status)
     return query.order_by(models.Order.created_at.desc()).all()
 
 
 @router.get("/{order_id}", response_model=schemas.OrderOut)
-def get_order(order_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
-    cafe_id = get_owner_cafe_id(owner)
-    order = (
-        db.query(models.Order)
-        .options(
-            joinedload(models.Order.customer),
-            joinedload(models.Order.order_items)
-            .joinedload(models.OrderItem.menu_item)
-            .joinedload(models.MenuItem.category),
-            joinedload(models.Order.order_items)
-            .joinedload(models.OrderItem.menu_item)
-            .joinedload(models.MenuItem.ingredients),
-        )
-        .filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id)
-        .first()
-    )
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-    return order
+def get_order(order_id: int, db: Session = Depends(get_db), owner=Depends(require_account)):
+    return find_order(db, owner["cafe_id"], order_id)
+
+
+@router.post("/quote")
+def quote_order(payload: schemas.OrderCreate, request: Request, db: Session = Depends(get_db),
+                owner=Depends(get_optional_owner)):
+    if owner is None:
+        enforce(request, "public_menu", 60, 60)
+    cafe_id = owner["cafe_id"] if owner else payload.cafe_id
+    amounts, lines, _ = price_order(db, cafe_id, payload, owner is not None)
+    return {**amounts, "lines": [{"menu_item_id": item.id, "subtotal": subtotal}
+                                 for item, _, _, subtotal in lines]}
 
 
 @router.post("/", response_model=schemas.OrderOut, status_code=201)
-def create_order(
-    payload: schemas.OrderCreate,
-    request: Request,
-    db: Session = Depends(get_db),
-    owner: Optional[dict] = Depends(get_optional_owner),
-):
+def create_order(payload: schemas.OrderCreate, request: Request, db: Session = Depends(get_db),
+                 owner=Depends(get_optional_owner)):
     if owner is None:
-        check_public_order_rate_limit(request)
-        order_cafe_id = payload.cafe_id
-    else:
-        order_cafe_id = get_owner_cafe_id(owner)
+        enforce(request, "public_order", 10, 60)
+    cafe_id = owner["cafe_id"] if owner else payload.cafe_id
+    amounts, lines, customer = price_order(db, cafe_id, payload, owner is not None)
+    if customer:
+        customer = db.query(models.Customer).filter_by(id=customer.id, cafe_id=cafe_id).populate_existing().with_for_update().one()
+        reserved = db.query(func.sum(models.Order.loyalty_points_redeemed)).filter_by(
+            cafe_id=cafe_id, customer_id=customer.id, payment_status="unpaid").scalar() or 0
+        if payload.loyalty_points_redeemed and payload.loyalty_points_redeemed > (customer.loyalty_points or 0) - reserved:
+            raise HTTPException(400, "Insufficient unreserved loyalty points.")
 
-    if not payload.items:
-        raise HTTPException(status_code=400, detail="Order must have at least one item")
+    table = None
+    if owner and payload.table_id is not None:
+        if payload.order_type != "dine_in":
+            raise HTTPException(400, "A takeaway order cannot use a table.")
+        table = db.query(models.Table).filter_by(id=payload.table_id, cafe_id=cafe_id).with_for_update().first()
+        if not table or table.status != "available":
+            raise HTTPException(409, "This table is no longer available.")
+        table.status = "occupied"
 
-    total = 0.0
-    order_items = []
+    # Lock inventory in a consistent order across overlapping orders.
+    required = {}
+    for item, quantity, _, _ in lines:
+        for ingredient in item.ingredients:
+            item_id = ingredient.inventory_item_id
+            used = Decimal(str(ingredient.quantity_used))
+            if not used.is_finite() or used <= 0:
+                raise HTTPException(400, "A recipe has an invalid ingredient quantity.")
+            required[item_id] = required.get(item_id, Decimal(0)) + used * quantity
+    inventory = db.query(models.Item).filter(models.Item.cafe_id == cafe_id, models.Item.id.in_(required)).order_by(
+        models.Item.id).with_for_update().all() if required else []
+    if len(inventory) != len(required):
+        raise HTTPException(400, "An ingredient is unavailable.")
+    for entry in inventory:
+        needed = required[entry.id]
+        remaining = Decimal(str(entry.stock)) - needed
+        if remaining < 0:
+            raise HTTPException(400, f"Not enough {entry.name} in stock.")
+        entry.stock = float(round(remaining, 4))
+        db.add(models.StockLog(item_id=entry.id, user_id=owner["user_id"] if owner else None,
+                               type="used", quantity=-float(needed), note="Used for order"))
 
-    for oi in payload.items:
-        if oi.quantity <= 0:
-            raise HTTPException(status_code=400, detail="Item quantity must be greater than 0")
-
-        menu_item = db.query(models.MenuItem).options(
-            joinedload(models.MenuItem.ingredients)
-        ).filter(
-            models.MenuItem.id == oi.menu_item_id,
-            models.MenuItem.cafe_id == order_cafe_id,
-        ).first()
-        if not menu_item:
-            raise HTTPException(status_code=404, detail=f"Menu item {oi.menu_item_id} not found")
-        if not menu_item.is_available:
-            raise HTTPException(status_code=400, detail=f"{menu_item.name} is not available")
-
-        for ing in menu_item.ingredients:
-            inv_item = db.query(models.Item).filter(
-                models.Item.id == ing.inventory_item_id,
-                models.Item.cafe_id == order_cafe_id,
-            ).first()
-            if inv_item:
-                needed = ing.quantity_used * oi.quantity
-                if inv_item.stock < needed:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Not enough {inv_item.name} in stock for {menu_item.name}"
-                    )
-                inv_item.stock = round(inv_item.stock - needed, 4)
-                db.add(models.StockLog(
-                    item_id=inv_item.id,
-                    type="used",
-                    quantity=-needed,
-                    note=f"Used for order - {menu_item.name}"
-                ))
-
-        # Ignore client-supplied unit_price and subtotal; compute strictly from DB MenuItem.price
-        server_unit_price = float(menu_item.price)
-        subtotal = round(oi.quantity * server_unit_price, 2)
-        total += subtotal
-        order_items.append(models.OrderItem(
-            menu_item_id=menu_item.id,
-            quantity=oi.quantity,
-            unit_price=server_unit_price,
-            subtotal=subtotal
-        ))
-
-    if owner is None:
-        # Unauthenticated customer QR orders cannot apply discounts, service charges, or loyalty redemptions
-        discount_amt = 0.0
-        discount_type = "none"
-        discount_value = 0.0
-        service_charge_amt = 0.0
-        points_redeemed = 0
-        customer_id = None
-        table_id = None
-    else:
-        discount_amt = float(payload.discount_amount or 0.0)
-        discount_type = payload.discount_type or "none"
-        discount_value = float(payload.discount_value or 0.0)
-        service_charge_amt = float(payload.service_charge_amount or 0.0)
-        points_redeemed = int(payload.loyalty_points_redeemed or 0)
-        customer_id = payload.customer_id
-        table_id = payload.table_id
-        if discount_amt < 0 or service_charge_amt < 0 or points_redeemed < 0:
-            raise HTTPException(status_code=400, detail="Discounts, service charge, and redeemed points cannot be negative")
-        discount_amt = min(total, discount_amt)
-
-    gst_amt = max(0.0, (total - discount_amt + service_charge_amt) * 0.05)
-    final_total = max(0.0, total - discount_amt + service_charge_amt + gst_amt - points_redeemed)
-    points_earned = max(0, int(max(0.0, total - discount_amt) / 100))
-
+    charge_rows = amounts.pop("charges")
+    for key in ("total_amount", "discount_amount", "discount_value"):
+        amounts[key] = float(amounts[key])
     order = models.Order(
-        cafe_id=order_cafe_id,
-        customer_name=payload.customer_name,
-        customer_id=customer_id,
-        table_id=table_id,
-        table_number=payload.table_number,
-        discount_amount=round(discount_amt, 2),
-        discount_type=discount_type,
-        discount_value=discount_value,
-        service_charge_amount=round(service_charge_amt, 2),
-        loyalty_points_redeemed=points_redeemed,
-        loyalty_points_earned=points_earned,
-        note=payload.note,
-        total_amount=round(final_total, 2),
-        order_items=order_items
+        cafe_id=cafe_id, customer_name=payload.customer_name, customer_id=customer.id if customer else None,
+        table_id=table.id if table else None, table_number=table.name if table else payload.table_number,
+        note=payload.note, order_type=payload.order_type, service_charge_amount=0, **amounts,
+        charges=[models.OrderCharge(**row) for row in charge_rows],
+        order_items=[models.OrderItem(menu_item_id=item.id, quantity=qty, unit_price=float(price), subtotal=float(line_total))
+                     for item, qty, price, line_total in lines],
     )
     db.add(order)
-
-    # Mark table as occupied if assigned
-    if table_id:
-        table = db.query(models.Table).filter(models.Table.id == table_id, models.Table.cafe_id == order_cafe_id).first()
-        if table:
-            table.status = "occupied"
-
     db.commit()
     db.refresh(order)
     return order
+
+
+def release_table(db, order):
+    if order.table_id:
+        table = db.query(models.Table).filter_by(id=order.table_id, cafe_id=order.cafe_id).with_for_update().first()
+        if table:
+            table.status = "available"
 
 
 @router.patch("/{order_id}/status", response_model=schemas.OrderOut)
-def update_order_status(order_id: int, payload: schemas.OrderStatusUpdate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+def update_order_status(order_id: int, payload: schemas.OrderStatusUpdate, db: Session = Depends(get_db),
+                        owner=Depends(require_account)):
     if payload.status not in VALID_STATUSES:
-        raise HTTPException(status_code=400, detail=f"Status must be one of {VALID_STATUSES}")
-    cafe_id = get_owner_cafe_id(owner)
-    order = db.query(models.Order).filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id).first()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
+        raise HTTPException(400, "Invalid order status.")
+    order = find_order(db, owner["cafe_id"], order_id, lock=True)
     order.status = payload.status
-
-    # Free up table when order completed and paid
-    if payload.status == "completed" and order.table_id:
-        table = db.query(models.Table).filter(models.Table.id == order.table_id, models.Table.cafe_id == cafe_id).first()
-        if table and order.payment_status == "paid":
-            table.status = "available"
-
+    if order.status == "completed" and order.payment_status == "paid":
+        release_table(db, order)
     db.commit()
-    db.refresh(order)
     return order
 
 
-@router.patch("/{order_id}/payment", response_model=schemas.OrderOut)
-def collect_payment(order_id: int, payload: schemas.PaymentUpdate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
-    if payload.payment_method not in VALID_PAYMENT_METHODS:
-        raise HTTPException(status_code=400, detail=f"Payment method must be one of {VALID_PAYMENT_METHODS}")
-    cafe_id = get_owner_cafe_id(owner)
-    order = db.query(models.Order).filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id).first()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
+@router.post("/{order_id}/payment/quote")
+def quote_payment(order_id: int, payload: schemas.CashQuote, db: Session = Depends(get_db), owner=Depends(require_account)):
+    order = find_order(db, owner["cafe_id"], order_id)
+    if order.payment_status == "paid":
+        raise HTTPException(409, "Payment is already recorded.")
+    return payment_preview(order.total_amount, payload.amount_tendered)
 
-    order.payment_status = "paid"
-    order.payment_method = payload.payment_method
-    order.paid_at = datetime.utcnow()
 
-    # Update customer loyalty points, visits, and spend if customer linked
+def unpaid_order(db, owner, order_id):
+    order = find_order(db, owner["cafe_id"], order_id, lock=True)
+    if order.payment_status == "paid":
+        raise HTTPException(409, "Payment is already recorded.")
+    return order
+
+
+def record_payment(db, order, method, tendered=None, change=None):
     if order.customer_id:
-        cust = db.query(models.Customer).filter(models.Customer.id == order.customer_id, models.Customer.cafe_id == cafe_id).first()
-        if cust:
-            cust.total_visits += 1
-            cust.total_spend = round(cust.total_spend + order.total_amount, 2)
-            cust.loyalty_points = max(0, cust.loyalty_points - (order.loyalty_points_redeemed or 0) + (order.loyalty_points_earned or 0))
-
-    # Free up table when payment is collected
-    if order.table_id:
-        table = db.query(models.Table).filter(models.Table.id == order.table_id, models.Table.cafe_id == cafe_id).first()
-        if table:
-            table.status = "available"
-
+        customer = db.query(models.Customer).filter_by(id=order.customer_id, cafe_id=order.cafe_id).with_for_update().first()
+        if customer:
+            customer.total_visits = (customer.total_visits or 0) + 1
+            customer.total_spend = float(money(money(customer.total_spend or 0) + money(order.total_amount)))
+            customer.loyalty_points = max(0, (customer.loyalty_points or 0) - (order.loyalty_points_redeemed or 0)
+                                          + (order.loyalty_points_earned or 0))
+    order.payment_status = "paid"
+    order.payment_method = method
+    order.paid_at = datetime.utcnow()
+    order.amount_tendered = tendered
+    order.change_returned = change
+    release_table(db, order)
     db.commit()
-    db.refresh(order)
+
+
+@router.patch("/{order_id}/payment", response_model=schemas.OrderOut)
+def collect_payment(order_id: int, payload: schemas.PaymentUpdate, db: Session = Depends(get_db),
+                    owner=Depends(require_account)):
+    method = payload.payment_method
+    if method not in ("cash", "card", "upi"):
+        raise HTTPException(400, "Payment method must be cash, card or UPI.")
+    order = unpaid_order(db, owner, order_id)
+    tendered, change = None, None
+    if method == "cash":
+        if payload.amount_tendered is None:
+            raise HTTPException(400, "Enter the cash amount received.")
+        quote = payment_preview(order.total_amount, payload.amount_tendered)
+        if not quote["can_confirm"]:
+            raise HTTPException(400, f"Amount received is short by {quote['short_by']:.2f}.")
+        tendered, change = quote["amount_tendered"], quote["change_returned"]
+    elif payload.amount_tendered is not None:
+        raise HTTPException(400, "Amount received only applies to cash payments.")
+    record_payment(db, order, method, tendered, change)
     return order
 
 
 @router.delete("/{order_id}", status_code=204)
-def delete_order(order_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
-    cafe_id = get_owner_cafe_id(owner)
-    order = db.query(models.Order).filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id).first()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-    db.delete(order)
+def delete_order(order_id: int, db: Session = Depends(get_db), owner=Depends(require_account)):
+    db.delete(find_order(db, owner["cafe_id"], order_id, lock=True))
     db.commit()
 
 
-# ─── Razorpay PG & Socket Terminal Helpers ───────────────────
-
-def razorpay_create_qr_code(key_id: str, key_secret: str, amount_rupees: float, order_id: int):
-    import urllib.request
-    import urllib.error
-    import json
-    import base64
-    url = "https://api.razorpay.com/v1/payments/qr_codes"
-    
-    amount_paise = int(amount_rupees * 100)
-    data = {
-        "type": "upi_qr",
-        "name": f"BrewStock Cafe Order #{order_id}",
-        "usage": "single_use",
-        "fixed_amount": True,
-        "amount": amount_paise,
-        "description": f"BrewStock Café POS Payment for Order #{order_id}"
-    }
-    
-    req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"))
-    req.add_header("Content-Type", "application/json")
-    
-    auth_str = f"{key_id}:{key_secret}"
-    auth_encoded = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
-    req.add_header("Authorization", f"Basic {auth_encoded}")
-    
-    try:
-        with urllib.request.urlopen(req, timeout=8) as response:
-            res_data = json.loads(response.read().decode("utf-8"))
-            return {
-                "success": True,
-                "qr_id": res_data.get("id"),
-                "image_url": res_data.get("image_url")
-            }
-    except urllib.error.HTTPError as e:
-        err_msg = e.read().decode("utf-8")
-        try:
-            err_json = json.loads(err_msg)
-            error_desc = err_json.get("error", {}).get("description", "Razorpay PG Error")
-        except:
-            error_desc = err_msg
-        return {"success": False, "error": error_desc}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-
-def razorpay_check_payment_status(key_id: str, key_secret: str, qr_id: str):
-    import urllib.request
-    import json
-    import base64
-    url = f"https://api.razorpay.com/v1/payments?qr_code_id={qr_id}"
-    
-    req = urllib.request.Request(url)
-    auth_str = f"{key_id}:{key_secret}"
-    auth_encoded = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
-    req.add_header("Authorization", f"Basic {auth_encoded}")
-    
-    try:
-        with urllib.request.urlopen(req, timeout=8) as response:
-            res_data = json.loads(response.read().decode("utf-8"))
-            items = res_data.get("items", [])
-            for item in items:
-                if item.get("status") in ["captured", "authorized"]:
-                    return {
-                        "paid": True,
-                        "transaction_id": item.get("id"),
-                        "method": item.get("method")
-                    }
-            return {"paid": False}
-    except Exception as e:
-        return {"paid": False, "error": str(e)}
-
-
-def send_pinelabs_transaction(ip: str, port: int, amount_rupees: float, order_id: int):
-    import socket
-    amount_paise = int(amount_rupees * 100)
-    payload = f"01|ORDER_{order_id}|{amount_paise}|"
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(6.0)
-        s.connect((ip, port))
-        s.sendall(payload.encode('ascii'))
-        response = s.recv(1024).decode('ascii')
-        s.close()
-        if "APPROVED" in response or "00" in response or "SUCCESS" in response:
-            return {"success": True, "reference": response}
-        else:
-            return {"success": False, "error": f"Declined: {response}"}
-    except Exception as e:
-        return {"success": False, "error": f"Terminal offline at {ip}:{port} ({str(e)})"}
-
-
-# ─── Order Payment Endpoints ───────────────────
-
-@router.post("/{order_id}/create-payment-qr")
-def create_payment_qr(order_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
-    cafe_id = get_owner_cafe_id(owner)
-    order = db.query(models.Order).filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id).first()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-        
-    cafe = db.query(models.Cafe).filter(models.Cafe.id == order.cafe_id).first()
-    if not cafe:
-        raise HTTPException(status_code=404, detail="Cafe not found")
-        
-    if cafe.upi_integration_type == "razorpay" and cafe.razorpay_key_id and cafe.razorpay_key_secret:
-        res = razorpay_create_qr_code(
-            cafe.razorpay_key_id, 
-            cafe.razorpay_key_secret, 
-            order.total_amount, 
-            order.id
-        )
-        if res.get("success"):
-            order.razorpay_qr_id = res.get("qr_id")
-            db.commit()
-            return {
-                "integration": "razorpay",
-                "qr_id": res.get("qr_id"),
-                "image_url": res.get("image_url")
-            }
-        else:
-            return {
-                "integration": "p2p",
-                "upi_id": cafe.upi_id or "merchant@upi",
-                "error": res.get("error")
-            }
-    else:
-        return {
-            "integration": "p2p",
-            "upi_id": cafe.upi_id or "merchant@upi"
-        }
-
-
-@router.get("/{order_id}/check-payment-status")
-def check_payment_status(order_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
-    cafe_id = get_owner_cafe_id(owner)
-    order = db.query(models.Order).filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id).first()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-        
-    if order.payment_status == "paid":
-        return {"paid": True, "transaction_id": order.payment_transaction_id}
-        
-    cafe = db.query(models.Cafe).filter(models.Cafe.id == order.cafe_id).first()
-    if not cafe:
-        raise HTTPException(status_code=404, detail="Cafe not found")
-        
-    if cafe.upi_integration_type == "razorpay" and order.razorpay_qr_id:
-        res = razorpay_check_payment_status(
-            cafe.razorpay_key_id,
-            cafe.razorpay_key_secret,
-            order.razorpay_qr_id
-        )
-        if res.get("paid"):
-            order.payment_status = "paid"
-            order.payment_method = "upi"
-            order.payment_transaction_id = res.get("transaction_id")
-            order.paid_at = datetime.utcnow()
-            
-            if order.status == "completed" and order.table_id:
-                table = db.query(models.Table).filter(models.Table.id == order.table_id, models.Table.cafe_id == cafe_id).first()
-                if table:
-                    table.status = "available"
-            db.commit()
-            return {"paid": True, "transaction_id": res.get("transaction_id")}
-            
-    return {"paid": False}
-
-
 @router.post("/{order_id}/trigger-card-terminal")
-def trigger_card_terminal(order_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
-    cafe_id = get_owner_cafe_id(owner)
-    order = db.query(models.Order).filter(models.Order.id == order_id, models.Order.cafe_id == cafe_id).first()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-        
-    cafe = db.query(models.Cafe).filter(models.Cafe.id == order.cafe_id).first()
-    if not cafe:
-        raise HTTPException(status_code=404, detail="Cafe not found")
-        
+def trigger_card_terminal(order_id: int, db: Session = Depends(get_db), owner=Depends(require_account)):
+    import socket
+
+    order = unpaid_order(db, owner, order_id)
+    cafe = db.get(models.Cafe, order.cafe_id)
     if cafe.swipe_terminal_type == "simulated":
-        import time
-        time.sleep(1.0)
-        order.payment_status = "paid"
-        order.payment_method = "card"
-        order.paid_at = datetime.utcnow()
-        db.commit()
+        record_payment(db, order, "card")
         return {"success": True, "simulated": True}
-    else:
-        res = send_pinelabs_transaction(
-            cafe.swipe_terminal_ip or "192.168.1.100",
-            cafe.swipe_terminal_port or 8080,
-            order.total_amount,
-            order.id
-        )
-        if res.get("success"):
-            order.payment_status = "paid"
-            order.payment_method = "card"
-            order.payment_transaction_id = res.get("reference")
-            order.paid_at = datetime.utcnow()
-            
-            if order.status == "completed" and order.table_id:
-                table = db.query(models.Table).filter(models.Table.id == order.table_id, models.Table.cafe_id == cafe_id).first()
-                if table:
-                    table.status = "available"
-            db.commit()
-            return {"success": True, "transaction_id": res.get("reference")}
-        else:
-            raise HTTPException(status_code=400, detail=res.get("error"))
+    amount_paise = int(money(order.total_amount) * 100)
+    payload = f"01|ORDER_{order.id}|{amount_paise}|"
+    try:
+        with socket.create_connection((cafe.swipe_terminal_ip or "192.168.1.100", cafe.swipe_terminal_port or 8080), timeout=6) as terminal:
+            terminal.sendall(payload.encode("ascii"))
+            response = terminal.recv(1024).decode("ascii")
+    except (OSError, UnicodeError):
+        raise HTTPException(503, "The card terminal did not confirm the payment.") from None
+    if "APPROVED" not in response and "SUCCESS" not in response and "00" not in response.split("|"):
+        raise HTTPException(400, "The card terminal declined the payment.")
+    order.payment_transaction_id = response
+    record_payment(db, order, "card")
+    return {"success": True}

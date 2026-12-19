@@ -8,19 +8,35 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from main import app
-from database import Base, engine, get_db
+from database import Base, get_db
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+from security import get_optional_owner
 import models
 
-# Recreate tables in DB for clean test run
-Base.metadata.create_all(bind=engine)
+def test_csv_import_workflow():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
 
-client = TestClient(app)
+    def isolated_db():
+        with Session(engine) as session:
+            yield session
 
-def run_tests():
+    app.dependency_overrides[get_db] = isolated_db
+    app.dependency_overrides[get_optional_owner] = lambda: {"cafe_id": 1, "user_id": 1, "role": "owner"}
+    try:
+        with Session(engine) as db, TestClient(app) as client:
+            run_tests(db, client)
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
+def run_tests(db, client):
     print("=== Running CSV Import Verification Tests ===")
 
     # Setup Cafe ID 1
-    db = next(get_db())
     cafe = db.query(models.Cafe).filter(models.Cafe.id == 1).first()
     if not cafe:
         cafe = models.Cafe(id=1, name="Test Cafe")
@@ -74,6 +90,7 @@ Oat Milk,Dairy,30.0,"$ 150.00",litres,15/08/2026,Dairy Co
     data5 = res5.json()
     print("Test 5 (Update Existing Item) Result:", data5)
     assert data5["updated"] == 1
+    db.expire_all()
 
     item1_updated = db.query(models.Item).filter(models.Item.cafe_id == 1, models.Item.name == "Dark Roast Coffee Beans").first()
     assert item1_updated.stock == 75.0
@@ -82,4 +99,4 @@ Oat Milk,Dairy,30.0,"$ 150.00",litres,15/08/2026,Dairy Co
     print("✅ All CSV Import Verification Tests Passed Successfully!")
 
 if __name__ == "__main__":
-    run_tests()
+    test_csv_import_workflow()

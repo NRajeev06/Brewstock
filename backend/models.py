@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Date, DateTime, ForeignKey, Text
+from sqlalchemy import Boolean, Column, Integer, Numeric, String, Float, Date, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database import Base
@@ -11,7 +11,9 @@ class Cafe(Base):
     name = Column(String, nullable=False)
     logo = Column(String, nullable=True)
     currency_symbol = Column(String, default="₹")
-    admin_password = Column(String, default="admin123")
+    admin_password = Column(String, nullable=True)
+    business_name = Column(String(160), nullable=True)
+    gstin = Column(String(15), nullable=True)
     upi_id = Column(String, default="merchant@upi")
     swipe_terminal_ip = Column(String, default="192.168.1.100")
     swipe_terminal_port = Column(Integer, default=8080)
@@ -38,6 +40,11 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=True)
     password_hash = Column(String, nullable=True)
     role = Column(String, default="staff")
+    email_verified_at = Column(DateTime, nullable=True)
+    is_active = Column(Boolean, default=True, nullable=True)
+    failed_login_count = Column(Integer, default=0, nullable=True)
+    locked_until = Column(DateTime, nullable=True)
+    token_version = Column(Integer, default=0, nullable=True)
     pin = Column(String, nullable=True)
 
     cafe = relationship("Cafe", back_populates="users")
@@ -193,6 +200,12 @@ class Order(Base):
     payment_status = Column(String, default="unpaid")  # unpaid, paid
     payment_method = Column(String, nullable=True)  # cash, card, upi
     total_amount = Column(Float, default=0.0)
+    subtotal = Column(Numeric(16, 2), nullable=True)
+    order_type = Column(String(12), nullable=True)
+    amount_tendered = Column(Numeric(16, 2), nullable=True)
+    change_returned = Column(Numeric(16, 2), nullable=True)
+    bill_business_name = Column(String(160), nullable=True)
+    bill_gstin = Column(String(15), nullable=True)
     discount_amount = Column(Float, default=0.0)
     discount_type = Column(String, default="none")  # percent, fixed, none
     discount_value = Column(Float, default=0.0)
@@ -205,7 +218,8 @@ class Order(Base):
     razorpay_qr_id = Column(String, nullable=True)
     payment_transaction_id = Column(String, nullable=True)
 
-    order_items = relationship("OrderItem", back_populates="order")
+    order_items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
+    charges = relationship("OrderCharge", cascade="all, delete-orphan", order_by="OrderCharge.id")
     table = relationship("Table", back_populates="orders")
     customer = relationship("Customer", back_populates="orders")
 
@@ -222,3 +236,50 @@ class OrderItem(Base):
 
     order = relationship("Order", back_populates="order_items")
     menu_item = relationship("MenuItem")
+
+
+class Charge(Base):
+    __tablename__ = "charges"
+
+    id = Column(Integer, primary_key=True)
+    cafe_id = Column(Integer, ForeignKey("cafes.id"), nullable=False)
+    name = Column(String(80), nullable=False)
+    type = Column(String(12), nullable=False)
+    value = Column(Numeric(12, 2), nullable=False)
+    applies_to = Column(String(12), nullable=False)
+    active = Column(Boolean, nullable=False, default=False)
+
+
+class OrderCharge(Base):
+    __tablename__ = "order_charges"
+
+    id = Column(Integer, primary_key=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
+    name = Column(String(80), nullable=False)
+    type = Column(String(12), nullable=False)
+    rate = Column(Numeric(12, 2), nullable=False)
+    amount = Column(Numeric(16, 2), nullable=False)
+
+
+class EmailToken(Base):
+    __tablename__ = "email_tokens"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    purpose = Column(String(12), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+
+
+class RefreshSession(Base):
+    __tablename__ = "refresh_sessions"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    family = Column(String(64), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    token_version = Column(Integer, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)

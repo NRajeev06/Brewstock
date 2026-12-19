@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "billing-auth-changes": false
+    }
+  },
   "rewrites": [
     {
       "source": "/(.*)",

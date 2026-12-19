@@ -2,16 +2,16 @@ import StoredIcon from "../components/StoredIcon";
 import { Armchair as UIArmchair, Banknote as UIBanknote, ChartColumn as UIChartColumn, Circle as UICircle, CreditCard as UICreditCard, Package as UIPackage, PartyPopper as UIPartyPopper, Printer as UIPrinter, ShoppingCart as UIShoppingCart, Smartphone as UISmartphone, Star as UIStar, UserRound as UIUserRound, Utensils as UIUtensils } from "lucide-react";
 import { Button, EmptyState, Skeleton, Tabs } from "../components/UI";
 import { useEffect, useState } from "react";
-import { createOrder, getTables, getDailySettlement, searchCustomerByPhone, createCustomer, getMenuCategories, getMenuItems } from "../api";
+import { apiError, createOrder, getTables, getDailySettlement, searchCustomerByPhone, createCustomer, getMenuCategories, getMenuItems } from "../api";
 import useCafeQuery from "../useCafeQuery";
+import { BillAmounts } from "../components/BillingSummary";
+import { formatMoney, useOrderQuote } from "../billingView";
 import Modal from "../components/Modal";
 import { printDocumentHtml, buildKotHtml, buildSettlementHtml } from "../utils/printReceipt";
 import toast from "react-hot-toast";
 
-const GST_RATE = 0.05;
-
 const cartLayout = window.matchMedia("(width < 768px), (768px <= width < 1024px) and (orientation: portrait)");
-export default function POS({ settings, setPage }) {
+export default function POS({ settings, setPage, user }) {
   const menu = useCafeQuery("/menu/items", getMenuItems);
   const categoryList = useCafeQuery("/menu/categories", getMenuCategories);
   const categories = categoryList.data ?? [];
@@ -49,7 +49,6 @@ export default function POS({ settings, setPage }) {
   // Discount & Service Charge states
   const [discountType, setDiscountType] = useState("none"); // "percent", "fixed", "none"
   const [discountVal, setDiscountVal] = useState(0);
-  const [serviceChargeRate, setServiceChargeRate] = useState(0); // 0 or 0.05
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [cartIsSheet, setCartIsSheet] = useState(() => cartLayout.matches);
@@ -59,17 +58,27 @@ export default function POS({ settings, setPage }) {
     return () => cartLayout.removeEventListener("change", update);
   }, []);
 
+  useEffect(() => {
+    if (!showSettlementModal || !/^\d+(\.\d{0,2})?$/.test(openingFloat || "0")) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      getDailySettlement(openingFloat || "0").then(data => {
+        if (active) setSettlementData(data);
+      }).catch(error => {
+        if (active) toast.error(apiError(error));
+      }).finally(() => { if (active) setLoadingSettlement(false); });
+    }, 180);
+    return () => { active = false; clearTimeout(timer); };
+  }, [showSettlementModal, openingFloat]);
+
   const handleOpenSettlement = () => {
     setLoadingSettlement(true);
     setShowSettlementModal(true);
-    getDailySettlement()
-      .then(setSettlementData)
-      .finally(() => setLoadingSettlement(false));
   };
 
+  const settlementMatches = settlementData && Number(settlementData.opening_float) === Number(openingFloat || 0);
   const handlePrintSettlement = () => {
-    if (!settlementData) return;
-    printDocumentHtml(buildSettlementHtml({ settlementData, openingFloat, settings }));
+    if (settlementMatches) printDocumentHtml(buildSettlementHtml({ settlementData, settings }));
   };
 
   const handleLookupCustomer = async () => {
@@ -77,6 +86,7 @@ export default function POS({ settings, setPage }) {
     try {
       const cust = await searchCustomerByPhone(customerPhone.trim());
       setSelectedCustomer(cust);
+      setPointsToRedeem(0);
       setCustomer(cust.name);
       toast.success(`Customer ${cust.name} selected (${cust.loyalty_points} Pts)`);
     } catch (e) {
@@ -95,6 +105,7 @@ export default function POS({ settings, setPage }) {
         email: newCustEmail.trim() || null
       });
       setSelectedCustomer(cust);
+      setPointsToRedeem(0);
       setCustomer(cust.name);
       setShowAddCustomerModal(false);
       toast.success(`Created customer profile for ${cust.name}! `);
@@ -124,23 +135,17 @@ export default function POS({ settings, setPage }) {
     setCart(prev => prev.map(c => c.id === id ? { ...c, qty: c.qty + delta } : c).filter(c => c.qty > 0));
   };
 
-  const subtotal = cart.reduce((s, c) => s + c.price * c.qty, 0);
-
-  let discountAmt = 0;
-  if (discountType === "percent") {
-    discountAmt = (subtotal * parseFloat(discountVal || 0)) / 100;
-  } else if (discountType === "fixed") {
-    discountAmt = parseFloat(discountVal || 0);
-  }
-  discountAmt = Math.min(subtotal, Math.max(0, discountAmt));
-
-  const serviceChargeAmt = (subtotal - discountAmt) * parseFloat(serviceChargeRate || 0);
-  const taxableAmount = Math.max(0, subtotal - discountAmt + serviceChargeAmt);
-  const gst = taxableAmount * GST_RATE;
-
-  const pointsRedeemedAmt = Math.min(selectedCustomer?.loyalty_points || 0, parseFloat(pointsToRedeem || 0));
-  const finalTotal = Math.max(0, taxableAmount + gst - pointsRedeemedAmt);
-  const pointsEarned = Math.max(0, Math.floor(Math.max(0, subtotal - discountAmt) / 100));
+  const orderInput = {
+    order_type: orderType,
+    customer_id: selectedCustomer?.id ?? null,
+    discount_type: discountType,
+    discount_value: discountType === "none" ? "0" : String(discountVal || "0"),
+    loyalty_points_redeemed: selectedCustomer ? Number(pointsToRedeem || 0) : 0,
+    items: cart.map(item => ({ menu_item_id: item.id, quantity: item.qty })),
+  };
+  const { quote, pending: quotePending, error: quoteError, retry: retryQuote } = useOrderQuote(orderInput, cart.length > 0);
+  const finalTotal = quote?.total_amount;
+  const pointsEarned = quote?.loyalty_points_earned ?? 0;
 
   const printKOT = (newOrder, cartItems, currentOrderType, currentSelectedTable, currentCustomer, currentNote) => {
     const html = buildKotHtml({
@@ -156,7 +161,7 @@ export default function POS({ settings, setPage }) {
   };
 
   const placeOrder = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || !quote || placing) return;
     if (orderType === "dine_in" && !selectedTable) {
       openTablePicker();
       return;
@@ -164,22 +169,10 @@ export default function POS({ settings, setPage }) {
     setPlacing(true);
     try {
       const newOrder = await createOrder({
-        customer_name: customer || (selectedCustomer ? selectedCustomer.name : null),
-        customer_id: selectedCustomer ? selectedCustomer.id : null,
+        ...orderInput,
+        customer_name: customer || selectedCustomer?.name || null,
         table_id: orderType === "dine_in" ? selectedTable?.id : null,
-        table_number: orderType === "dine_in" ? selectedTable?.name : null,
-        discount_amount: parseFloat(discountAmt.toFixed(2)),
-        discount_type: discountType,
-        discount_value: parseFloat(discountVal || 0),
-        service_charge_amount: parseFloat(serviceChargeAmt.toFixed(2)),
-        loyalty_points_redeemed: parseInt(pointsRedeemedAmt || 0),
-        note: `${orderType === "takeaway" ? "TAKEAWAY" : "DINE IN"}${note ? " — " + note : ""}`,
-        items: cart.map(c => ({
-          menu_item_id: c.id,
-          quantity: c.qty,
-          unit_price: c.price,
-          subtotal: parseFloat((c.price * c.qty).toFixed(2))
-        }))
+        note: note || null,
       });
 
       // Both backends mark the table occupied in the order transaction.
@@ -192,7 +185,6 @@ export default function POS({ settings, setPage }) {
       setCustomerPhone("");
       setDiscountType("none");
       setDiscountVal(0);
-      setServiceChargeRate(0);
       setPointsToRedeem(0);
       setNote("");
       setSelectedTable(null);
@@ -202,7 +194,7 @@ export default function POS({ settings, setPage }) {
         setPage("orders");
       }
     } catch (e) {
-      toast.error(e.response?.data?.detail || "Failed to place order");
+      toast.error(apiError(e, "Failed to place order."));
     } finally {
       setPlacing(false);
     }
@@ -247,7 +239,6 @@ export default function POS({ settings, setPage }) {
                     style={{ width: 60, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--border-color)", background: "var(--bg-card)", color: "var(--text-primary)", fontSize: 12 }}
                   />
                   <button onClick={() => setPointsToRedeem(selectedCustomer.loyalty_points)} style={{ background: "#F59E0B", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Max</button>
-                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>(-{currencySymbol}{pointsRedeemedAmt})</span>
                 </div>
               )}
             </div>
@@ -265,7 +256,7 @@ export default function POS({ settings, setPage }) {
             <div key={item.id} style={{ marginBottom: 10, padding: "10px 12px", background: "var(--bg-app)", borderRadius: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
                 <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)", flex: 1, paddingRight: 8 }}>{item.name}</div>
-                <div style={{ color: "var(--status-success)", fontWeight: 700, fontSize: 14 }}>{currencySymbol}{(item.price * item.qty).toFixed(0)}</div>
+                <div style={{ color: "var(--status-success)", fontWeight: 700, fontSize: 14 }}>{formatMoney(quote?.lines?.find(line => line.menu_item_id === item.id)?.subtotal, currencySymbol)}</div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <button aria-label="Decrease quantity" data-icon-only="" onClick={() => updateQty(item.id, -1)} style={{ width: 26, height: 26, borderRadius: 8, border: "1px solid var(--border-color)", background: "transparent", color: "var(--text-secondary)", fontWeight: 700 }}>−</button>
@@ -285,11 +276,6 @@ export default function POS({ settings, setPage }) {
         )}
 
         <div style={{ padding: "14px 16px", borderTop: "1px solid var(--border-color)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-            <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>Subtotal</span>
-            <span style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: 14 }}>{currencySymbol}{subtotal.toFixed(0)}</span>
-          </div>
-
           {/* Discount Action & Breakdown */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -298,35 +284,12 @@ export default function POS({ settings, setPage }) {
                 {discountType === "none" ? "+ Apply" : `${discountVal}${discountType === "percent" ? "%" : currencySymbol}`}
               </button>
             </div>
-            {discountAmt > 0 && (
-              <span style={{ color: "var(--status-danger)", fontWeight: 700, fontSize: 14 }}>−{currencySymbol}{discountAmt.toFixed(0)}</span>
-            )}
+
           </div>
 
-          {/* Service Charge Toggle */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>Service Charge</span>
-              <button onClick={() => setServiceChargeRate(serviceChargeRate === 0 ? 0.05 : 0)} style={{ background: serviceChargeRate > 0 ? "rgba(16,185,129,0.12)" : "var(--bg-input)", color: serviceChargeRate > 0 ? "#10B981" : "var(--text-secondary)", border: "1px solid var(--border-color)", borderRadius: 6, padding: "2px 6px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
-                {serviceChargeRate > 0 ? "5% Active" : "Off"}
-              </button>
-            </div>
-            {serviceChargeAmt > 0 && (
-              <span style={{ color: "var(--status-success)", fontWeight: 600, fontSize: 14 }}>+{currencySymbol}{serviceChargeAmt.toFixed(0)}</span>
-            )}
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-            <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>GST (5%)</span>
-            <span style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: 14 }}>{currencySymbol}{gst.toFixed(0)}</span>
-          </div>
-
-          {pointsRedeemedAmt > 0 && (
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-              <span style={{ color: "var(--status-warning)", fontSize: 12, fontWeight: 600 }}><UIStar aria-hidden="true" /> Points Redeemed ({pointsToRedeem} Pts)</span>
-              <span style={{ color: "var(--status-warning)", fontWeight: 700, fontSize: 14 }}>−{currencySymbol}{pointsRedeemedAmt.toFixed(0)}</span>
-            </div>
-          )}
+          {quote && <BillAmounts bill={quote} currency={currencySymbol} />}
+          {quotePending && <p role="status">Updating order total…</p>}
+          {quoteError && <p role="alert">{quoteError} <Button type="button" onClick={retryQuote}>Retry total</Button></p>}
 
           {selectedCustomer && pointsEarned > 0 && (
             <div style={{ fontSize: 12, color: "var(--status-success)", fontWeight: 700, marginBottom: 8, textAlign: "right" }}>
@@ -334,18 +297,13 @@ export default function POS({ settings, setPage }) {
             </div>
           )}
 
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, paddingTop: 10, borderTop: "1px solid var(--border-color)" }}>
-            <span style={{ color: "var(--text-primary)", fontWeight: 700, fontSize: 16 }}>Total</span>
-            <span style={{ color: "var(--accent-color)", fontWeight: 800, fontSize: 20 }}>{currencySymbol}{finalTotal.toFixed(0)}</span>
-          </div>
-          
-          <div className="sticky-checkout"><button onClick={placeOrder} disabled={placing || cart.length === 0} style={{
+          <div className="sticky-checkout"><button onClick={placeOrder} disabled={placing || !quote || cart.length === 0} style={{
             width: "100%", background: cart.length === 0 ? "var(--bg-hover)" : "var(--accent-color)",
             color: cart.length === 0 ? "var(--text-secondary)" : "var(--accent-ink)", border: "none",
             padding: "13px", borderRadius: 8, fontWeight: 700, fontSize: 14
-          }}>{placing ? "Placing…" : `Place Order • ${currencySymbol}${finalTotal.toFixed(0)}`}</button>
+          }}>{placing ? "Placing…" : `Place Order • ${currencySymbol}${formatMoney(finalTotal, "")}`}</button>
           {cart.length > 0 && (
-            <button onClick={() => { setCart([]); setSelectedCustomer(null); setDiscountType("none"); setDiscountVal(0); setServiceChargeRate(0); setPointsToRedeem(0); }} style={{
+            <button onClick={() => { setCart([]); setSelectedCustomer(null); setDiscountType("none"); setDiscountVal(0); setPointsToRedeem(0); }} style={{
               width: "100%", background: "transparent", color: "var(--text-secondary)",
               border: "none", padding: "8px", fontSize: 12, marginTop: 4
             }}>Clear Order</button>
@@ -385,7 +343,7 @@ export default function POS({ settings, setPage }) {
             style={{ padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border-color)", background: "var(--bg-app)", color: "var(--text-primary)", fontSize: 14, outline: "none", flex: "1 1 130px", minWidth: 120 }} />
 
           {/* Daily Settlement Button */}
-          <button
+          {user?.role === "owner" && <button
             onClick={handleOpenSettlement}
             style={{
               padding: "9px 14px", borderRadius: 10, border: "1px solid var(--border-color)",
@@ -395,7 +353,7 @@ export default function POS({ settings, setPage }) {
             title="End of Day POS Counter Settlement & Z-Report"
           >
             <UIChartColumn aria-hidden="true" /> Settlement
-          </button>
+          </button>}
         </div>
 
         {/* Categories */}
@@ -440,7 +398,6 @@ export default function POS({ settings, setPage }) {
                         {item.name}
                       </div>
                       <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>{currencySymbol}{item.price}</div>
-                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>+{currencySymbol}{(item.price * GST_RATE).toFixed(0)} GST</div>
                     </div>
                   </button>
                 );
@@ -452,7 +409,7 @@ export default function POS({ settings, setPage }) {
         <div className="pos-mobile-cart-bar">
           <Button variant="primary" onClick={() => setMobileCartOpen(true)}>
             <span>View order ({totalCartItems})</span>
-            <span>{currencySymbol}{finalTotal.toFixed(0)}</span>
+            <span>{currencySymbol}{formatMoney(finalTotal, "")}</span>
           </Button>
         </div>
       </div>
@@ -675,7 +632,7 @@ export default function POS({ settings, setPage }) {
                   <div style={{ textAlign: "right" }}>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 }}>EXPECTED CASH IN DRAWER</div>
                     <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-success)", marginTop: 4 }}>
-                      {currencySymbol}{(parseFloat(openingFloat || 0) + settlementData.cash_revenue).toFixed(2)}
+                      {formatMoney(settlementMatches ? settlementData.expected_cash : null, currencySymbol)}
                     </div>
                   </div>
                 </div>
@@ -697,7 +654,7 @@ export default function POS({ settings, setPage }) {
               {/* Modal Buttons */}
               <div style={{ display: "flex", gap: 12, marginTop: 8 }}>
                 <button
-                  onClick={handlePrintSettlement}
+                  disabled={!settlementMatches} onClick={handlePrintSettlement}
                   style={{
                     flex: 1, padding: "12px", borderRadius: 10, border: "none",
                     background: "var(--bg-hover)", color: "var(--text-primary)", fontWeight: 700, fontSize: 14,
@@ -771,7 +728,7 @@ export default function POS({ settings, setPage }) {
           <div style={{ fontWeight: "bold", margin: "6px 0 4px" }}>CASH DRAWER RECONCILIATION:</div>
           <div style={{ display: "flex", justifyContent: "space-between", margin: "2px 0" }}>
             <span>OPENING FLOAT:</span>
-            <span>{currencySymbol}{parseFloat(openingFloat || 0).toFixed(2)}</span>
+            <span>{formatMoney(settlementData.opening_float, currencySymbol)}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", margin: "2px 0" }}>
             <span>CASH SALES:</span>
@@ -779,7 +736,7 @@ export default function POS({ settings, setPage }) {
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", margin: "4px 0", fontWeight: "bold" }}>
             <span>EXPECTED CASH IN DRAWER:</span>
-            <span>={currencySymbol}{(parseFloat(openingFloat || 0) + settlementData.cash_revenue).toFixed(2)}</span>
+            <span>={formatMoney(settlementMatches ? settlementData.expected_cash : null, currencySymbol)}</span>
           </div>
           <div style={{ fontSize: 12 }}>-----------------------------------------</div>
           <div style={{ fontWeight: "bold", margin: "6px 0 4px" }}>ORDER TYPES:</div>

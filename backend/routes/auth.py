@@ -1,364 +1,272 @@
-from fastapi import APIRouter, HTTPException, status, Depends
-from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel
-from sqlalchemy import func
+import logging
+import re
+import secrets
+from datetime import datetime, timedelta
+from functools import lru_cache
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from database import get_db
-from security import (
-    bearer_scheme, create_access_token, verify_access_token,
-    require_owner, hash_password, verify_password, get_owner_cafe_id
-)
-from typing import Optional
-import hmac
-import os
+
 import models
+from account_service import change_credentials, digest, find_email, issue_email_token, lock_user, redeem_email_token, revoke_sessions
+from database import get_db
+from email_service import EmailUnavailable, email_service
+from rate_limits import enforce, setting
+from security import (access_lifetime, create_access_token, hash_password, password_hasher, require_account,
+                      require_owner, unauthorized, user_info, verify_password)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+GENERIC_EMAIL = {"message": "If the account can receive this email, we’ll send a link shortly."}
 
 
-class LoginRequest(BaseModel):
-    email: Optional[str] = None
-    username: Optional[str] = None
-    password: str
+def normalized_email(value: str) -> str:
+    email = value.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email, flags=re.ASCII) or len(email) > 254:
+        raise HTTPException(400, "Enter a valid email address.")
+    return email
 
 
-class RegisterRequest(BaseModel):
-    name: str
-    email: str
-    password: str
-    cafe_name: Optional[str] = None
+class EmailRequest(BaseModel):
+    email: str = Field(max_length=254)
 
 
-class SettingsUpdate(BaseModel):
-    name: Optional[str] = None
-    currency_symbol: Optional[str] = None
-    upi_id: Optional[str] = None
-    swipe_terminal_ip: Optional[str] = None
-    swipe_terminal_port: Optional[int] = None
-    swipe_terminal_type: Optional[str] = None
-    razorpay_key_id: Optional[str] = None
-    razorpay_key_secret: Optional[str] = None
-    upi_integration_type: Optional[str] = None
-    theme: Optional[str] = None
-    nav_layout: Optional[str] = None
+class LoginRequest(EmailRequest):
+    password: str = Field(max_length=128)
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=200)
+
+
+class PasswordTokenRequest(TokenRequest):
+    password: str = Field(max_length=128)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=32, max_length=200)
 
 
 class ChangePasswordRequest(BaseModel):
-    old_password: str
-    new_password: str
+    old_password: str = Field(max_length=128)
+    new_password: str = Field(max_length=128)
 
 
-def _get_expected_owner_password(db: Session) -> str:
-    env_pw = os.getenv("OWNER_PASSWORD")
-    if env_pw:
-        return env_pw
-    cafe = db.query(models.Cafe).filter(models.Cafe.id == 1).first()
-    if cafe and cafe.admin_password:
-        return cafe.admin_password
-    return os.getenv("ADMIN_PASSWORD", "admin123")
+@lru_cache(maxsize=1)
+def dummy_password_hash():
+    return password_hasher().hash(secrets.token_urlsafe(32))
 
 
-@router.get("/status")
-def auth_status(db: Session = Depends(get_db)):
-    user_count = (
-        db.query(models.User)
-        .filter(models.User.email.isnot(None), models.User.password_hash.isnot(None))
-        .count()
-    )
-    return {"has_users": user_count > 0}
-
-
-@router.post("/register", status_code=201)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
-    name = (payload.name or "").strip()
-    identifier = (payload.email or "").strip().lower()
-    password = payload.password or ""
-
-    if not name:
-        raise HTTPException(status_code=400, detail="Name is required")
-    if not identifier or len(identifier) < 3:
-        raise HTTPException(status_code=400, detail="Email or username must be at least 3 characters")
-    if len(password) < 4:
-        raise HTTPException(status_code=400, detail="Password must be at least 4 characters")
-
-    existing = (
-        db.query(models.User)
-        .filter(func.lower(models.User.email) == identifier)
-        .first()
-    )
-    if existing:
-        raise HTTPException(status_code=409, detail="An account with this email or username already exists")
-
-    cafe = models.Cafe(
-        name=(payload.cafe_name or "").strip() or f"{name}'s Cafe",
-        currency_symbol="₹",
-        admin_password=os.getenv("OWNER_PASSWORD", "admin123"),
-    )
-    db.add(cafe)
-    db.flush()
-
-    user = models.User(
-        cafe_id=cafe.id,
-        name=name,
-        email=identifier,
-        password_hash=hash_password(password),
-        role="owner",
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    token = create_access_token(
-        subject=user.email,
-        user_id=user.id,
-        name=user.name,
-        role=user.role,
-        cafe_id=user.cafe_id,
-    )
-    return {
-        "authenticated": True,
-        "token": token,
-        "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "name": user.name,
-            "email": user.email,
-            "role": user.role,
-            "cafe_id": user.cafe_id,
-        },
-    }
+def issue_session(db, user, family=None, expiry=None):
+    token = secrets.token_urlsafe(32)
+    family = family or secrets.token_urlsafe(24)
+    expiry = expiry or datetime.utcnow() + timedelta(days=setting("REFRESH_TOKEN_DAYS", 14))
+    db.add(models.RefreshSession(user_id=user.id, family=family, token_hash=digest(token),
+                                  token_version=user.token_version or 0, expires_at=expiry))
+    return {"authenticated": True, "token": create_access_token(user, family), "token_type": "bearer",
+            "refresh_token": token, "expires_in": access_lifetime(), "user": user_info(user)}
 
 
 @router.post("/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    identifier = (payload.email or payload.username or "").strip().lower()
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    email = normalized_email(payload.email)
+    enforce(request, "login", 5, 60, digest(email))
+    # Verify against a dummy hash for unknown or legacy accounts.
+    user = find_email(db, email, lock=True)
+    now = datetime.utcnow()
+    stored = user.password_hash if user and user.password_hash and user.password_hash.startswith("$argon2id$") else None
+    valid = verify_password(payload.password, stored or dummy_password_hash())
+    locked = user and user.locked_until and user.locked_until > now
+    if user and stored and valid and not locked and user.is_active and user.email_verified_at and user.role in ("owner", "staff"):
+        user.failed_login_count = 0
+        user.locked_until = None
+        if password_hasher().check_needs_rehash(stored):
+            user.password_hash = password_hasher().hash(payload.password)
+        session = issue_session(db, user)
+        db.commit()
+        response.headers["Cache-Control"] = "no-store"
+        return session
 
-    if identifier:
-        user = (
-            db.query(models.User)
-            .filter(func.lower(models.User.email) == identifier)
-            .first()
-        )
-        if user and user.password_hash and verify_password(payload.password, user.password_hash):
-            token = create_access_token(
-                subject=user.email,
-                user_id=user.id,
-                name=user.name,
-                role=user.role or "owner",
-                cafe_id=user.cafe_id or 1,
-            )
-            return {
-                "authenticated": True,
-                "token": token,
-                "token_type": "bearer",
-                "user": {
-                    "id": user.id,
-                    "name": user.name,
-                    "email": user.email,
-                    "role": user.role or "owner",
-                    "cafe_id": user.cafe_id or 1,
-                },
-            }
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email/username or password"
-        )
-
-    # Backwards-compatible owner password login when no identifier is supplied
-    expected_password = _get_expected_owner_password(db)
-    if hmac.compare_digest(payload.password, expected_password):
-        token = create_access_token(subject="owner", name="Owner", role="owner", cafe_id=1)
-        return {
-            "authenticated": True,
-            "token": token,
-            "token_type": "bearer",
-            "user": {
-                "id": None,
-                "name": "Owner",
-                "email": "owner",
-                "role": "owner",
-                "cafe_id": 1,
-            },
-        }
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Incorrect password"
-    )
+    if user and not locked and user.is_active:
+        count = (user.failed_login_count or 0) + 1
+        user.failed_login_count = count
+        threshold = setting("LOGIN_LOCKOUT_FAILURES", 5)
+        if count >= threshold:
+            seconds = min(setting("LOGIN_LOCKOUT_MAX_SECONDS", 900),
+                          setting("LOGIN_LOCKOUT_BASE_SECONDS", 60) * 2 ** min(20, count - threshold))
+            user.locked_until = now + timedelta(seconds=seconds)
+        db.commit()
+    raise HTTPException(401, "Email or password is incorrect, or this account is unavailable.",
+                        headers={"WWW-Authenticate": "Bearer"})
 
 
-@router.get("/verify-token")
-def verify_token(
-    token: Optional[str] = None,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-):
-    raw_token = credentials.credentials if credentials and credentials.credentials else token
-    payload = verify_access_token(raw_token or "")
-    return {
-        "valid": True,
-        "user": {
-            "id": payload.get("user_id"),
-            "name": payload.get("name") or "Owner",
-            "email": payload.get("sub") or "owner",
-            "role": payload.get("role") or "owner",
-            "cafe_id": payload.get("cafe_id") or 1,
-        },
-    }
+@router.post("/refresh")
+def refresh(payload: RefreshRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    enforce(request, "refresh", 30, 60)
+    token_hash = digest(payload.refresh_token)
+    found = db.query(models.RefreshSession.user_id).filter_by(token_hash=token_hash).first()
+    user = lock_user(db, found.user_id) if found else None
+    row = db.query(models.RefreshSession).filter_by(token_hash=token_hash).with_for_update().first() if user else None
+    if (not row or row.revoked_at or row.expires_at <= datetime.utcnow() or not user.is_active
+            or not user.email_verified_at or row.token_version != (user.token_version or 0)):
+        raise unauthorized()
+    if row.used_at:
+        revoke_sessions(db, user.id, row.family)
+        db.commit()
+        raise unauthorized()
+    row.used_at = datetime.utcnow()
+    session = issue_session(db, user, row.family, row.expires_at)
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return session
+
+
+@router.post("/logout", status_code=204)
+def logout(account=Depends(require_account), db: Session = Depends(get_db)):
+    lock_user(db, account["user_id"])
+    revoke_sessions(db, account["user_id"], account["family"])
+    db.commit()
+
+
+def send_link(to, purpose, token):
+    try:
+        email_service.send_link(to, purpose, token)
+    except EmailUnavailable:
+        logging.getLogger("brewstock.email").warning("Account email delivery failed for purpose %s", purpose)
+
+
+def request_email(payload, purpose, request, tasks, db):
+    email = normalized_email(payload.email)
+    enforce(request, "email", 3, 3600, digest(email))
+    user = find_email(db, email, lock=True)
+    if user and user.is_active and ((purpose == "verify" and not user.email_verified_at and user.password_hash)
+                                    or (purpose == "reset" and user.email_verified_at)):
+        token = issue_email_token(db, user, purpose)
+        db.commit()
+        tasks.add_task(send_link, user.email, purpose, token)
+    return GENERIC_EMAIL
+
+
+@router.post("/resend-verification", status_code=202)
+def resend(payload: EmailRequest, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    return request_email(payload, "verify", request, tasks, db)
+
+
+@router.post("/forgot-password", status_code=202)
+def forgot(payload: EmailRequest, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    return request_email(payload, "reset", request, tasks, db)
+
+
+@router.post("/verify-email")
+def verify(payload: TokenRequest, request: Request, db: Session = Depends(get_db)):
+    enforce(request, "token", 10, 60)
+    user = redeem_email_token(db, payload.token, "verify")
+    user.email = user.email.strip().lower()
+    user.email_verified_at = datetime.utcnow()
+    db.commit()
+    return {"message": "Email verified. You can sign in."}
+
+
+@router.post("/reset-password")
+def reset(payload: PasswordTokenRequest, request: Request, db: Session = Depends(get_db)):
+    enforce(request, "token", 10, 60)
+    user = redeem_email_token(db, payload.token, "reset")
+    change_credentials(db, user, hash_password(payload.password))
+    db.commit()
+    return {"message": "Password reset. Sign in with your new password."}
+
+
+@router.post("/accept-invite")
+def accept(payload: PasswordTokenRequest, request: Request, db: Session = Depends(get_db)):
+    enforce(request, "token", 10, 60)
+    user = redeem_email_token(db, payload.token, "invite")
+    change_credentials(db, user, hash_password(payload.password))
+    user.email_verified_at = datetime.utcnow()
+    db.commit()
+    return {"message": "Account ready. You can sign in."}
 
 
 @router.get("/me")
-def get_me(current_user: dict = Depends(require_owner)):
-    return {
-        "id": current_user.get("user_id"),
-        "name": current_user.get("name") or "Owner",
-        "email": current_user.get("sub") or "owner",
-        "role": current_user.get("role") or "owner",
-        "cafe_id": current_user.get("cafe_id") or 1,
-    }
+@router.get("/verify-token")
+def get_me(account=Depends(require_account)):
+    return {"valid": True, "user": {key: account[key] for key in ("id", "name", "email", "role", "cafe_id")}}
+
+
+@router.post("/change-password")
+def change_password(payload: ChangePasswordRequest, account=Depends(require_account), db: Session = Depends(get_db)):
+    user = lock_user(db, account["user_id"])
+    if not verify_password(payload.old_password, user.password_hash or ""):
+        raise HTTPException(400, "Current password is incorrect.")
+    change_credentials(db, user, hash_password(payload.new_password))
+    db.commit()
+    return {"message": "Password changed. Sign in with your new password."}
+
+
+class SettingsUpdate(BaseModel):
+    name: str | None = None
+    currency_symbol: str | None = None
+    swipe_terminal_ip: str | None = None
+    swipe_terminal_port: int | None = Field(default=None, ge=1, le=65535)
+    swipe_terminal_type: str | None = None
+    theme: str | None = None
+    nav_layout: str | None = None
+    business_name: str | None = Field(default=None, max_length=160)
+    gstin: str | None = Field(default=None, max_length=15)
+
+
+def cafe_for(db, account):
+    cafe = db.get(models.Cafe, account["cafe_id"])
+    if cafe is None:
+        raise HTTPException(404, "Café not found.")
+    return cafe
+
+
+def display_settings(cafe):
+    return {"id": cafe.id, "name": cafe.name, "currency_symbol": cafe.currency_symbol or "₹",
+            "theme": cafe.theme or "dark", "nav_layout": cafe.nav_layout or "top",
+            "swipe_terminal_type": cafe.swipe_terminal_type or "simulated"}
+
+
+@router.get("/workspace")
+def workspace(account=Depends(require_account), db: Session = Depends(get_db)):
+    return display_settings(cafe_for(db, account))
+
+
+def owner_settings(cafe):
+    return {**display_settings(cafe), "swipe_terminal_ip": cafe.swipe_terminal_ip,
+            "swipe_terminal_port": cafe.swipe_terminal_port, "business_name": cafe.business_name, "gstin": cafe.gstin}
 
 
 @router.get("/settings")
-def get_settings(
-    cafe_id: int = 1,
-    db: Session = Depends(get_db),
-    owner: dict = Depends(require_owner),
-):
-    cafe_id = get_owner_cafe_id(owner)
-    cafe = db.query(models.Cafe).filter(models.Cafe.id == cafe_id).first()
-    if not cafe:
-        # Create a default cafe if it doesn't exist
-        cafe = models.Cafe(
-            id=cafe_id,
-            name="BrewStock Cafe",
-            currency_symbol="₹",
-            admin_password="admin123",
-            upi_id="merchant@upi",
-            swipe_terminal_ip="192.168.1.100",
-            swipe_terminal_port=8080,
-            swipe_terminal_type="simulated",
-            nav_layout="top"
-        )
-        db.add(cafe)
-        db.commit()
-        db.refresh(cafe)
-        
-    return {
-        "id": cafe.id,
-        "name": cafe.name,
-        "currency_symbol": cafe.currency_symbol or "₹",
-        "upi_id": cafe.upi_id or "merchant@upi",
-        "swipe_terminal_ip": cafe.swipe_terminal_ip or "192.168.1.100",
-        "swipe_terminal_port": cafe.swipe_terminal_port or 8080,
-        "swipe_terminal_type": cafe.swipe_terminal_type or "simulated",
-        "razorpay_key_id": cafe.razorpay_key_id or "",
-        "razorpay_key_secret": cafe.razorpay_key_secret or "",
-        "upi_integration_type": cafe.upi_integration_type or "p2p",
-        "theme": cafe.theme or "dark",
-        "nav_layout": cafe.nav_layout or "top"
-    }
+def get_settings(account=Depends(require_owner), db: Session = Depends(get_db)):
+    return owner_settings(cafe_for(db, account))
 
 
 @router.patch("/settings")
-def update_settings(
-    payload: SettingsUpdate,
-    cafe_id: int = 1,
-    db: Session = Depends(get_db),
-    owner: dict = Depends(require_owner),
-):
-    cafe_id = get_owner_cafe_id(owner)
-    cafe = db.query(models.Cafe).filter(models.Cafe.id == cafe_id).first()
-    if not cafe:
-        raise HTTPException(status_code=404, detail="Cafe not found")
-
-    if payload.name is not None:
-        cafe.name = payload.name
-    if payload.currency_symbol is not None:
-        cafe.currency_symbol = payload.currency_symbol
-    if payload.upi_id is not None:
-        cafe.upi_id = payload.upi_id
-    if payload.swipe_terminal_ip is not None:
-        cafe.swipe_terminal_ip = payload.swipe_terminal_ip
-    if payload.swipe_terminal_port is not None:
-        cafe.swipe_terminal_port = payload.swipe_terminal_port
-    if payload.swipe_terminal_type is not None:
-        cafe.swipe_terminal_type = payload.swipe_terminal_type
-
-    if payload.razorpay_key_id is not None:
-        cafe.razorpay_key_id = payload.razorpay_key_id
-    if payload.razorpay_key_secret is not None:
-        cafe.razorpay_key_secret = payload.razorpay_key_secret
-    if payload.upi_integration_type is not None:
-        cafe.upi_integration_type = payload.upi_integration_type
-    if payload.theme is not None:
-        cafe.theme = payload.theme
-    if payload.nav_layout is not None:
-        cafe.nav_layout = payload.nav_layout
-
+def update_settings(payload: SettingsUpdate, account=Depends(require_owner), db: Session = Depends(get_db)):
+    cafe = cafe_for(db, account)
+    values = payload.model_dump(exclude_unset=True)
+    if "gstin" in values:
+        gstin = (values["gstin"] or "").strip().upper()
+        if gstin and not re.fullmatch(r"[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]", gstin):
+            raise HTTPException(400, "Enter a valid 15-character GSTIN.")
+        values["gstin"] = gstin or None
+    if "business_name" in values:
+        values["business_name"] = (values["business_name"] or "").strip() or None
+    for field, value in values.items():
+        if value is not None or field in {"business_name", "gstin"}:
+            setattr(cafe, field, value)
     db.commit()
-    db.refresh(cafe)
-    return {
-        "status": "success",
-        "name": cafe.name,
-        "currency_symbol": cafe.currency_symbol or "₹",
-        "upi_id": cafe.upi_id or "merchant@upi",
-        "swipe_terminal_ip": cafe.swipe_terminal_ip or "192.168.1.100",
-        "swipe_terminal_port": cafe.swipe_terminal_port or 8080,
-        "swipe_terminal_type": cafe.swipe_terminal_type or "simulated",
-        "razorpay_key_id": cafe.razorpay_key_id or "",
-        "razorpay_key_secret": cafe.razorpay_key_secret or "",
-        "upi_integration_type": cafe.upi_integration_type or "p2p",
-        "theme": cafe.theme or "dark",
-        "nav_layout": cafe.nav_layout or "top"
-    }
+    return owner_settings(cafe)
 
 
 @router.post("/test-swipe-connection")
 def test_swipe_connection(payload: SettingsUpdate, _: dict = Depends(require_owner)):
     import socket
-    ip = payload.swipe_terminal_ip or "192.168.1.100"
-    port = payload.swipe_terminal_port or 8080
+
     try:
-        # Create socket connection to test if the port is reachable
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(1.5)
-        s.connect((ip, port))
-        s.close()
-        return {"connected": True, "message": f"Connected to terminal at {ip}:{port}"}
-    except Exception as e:
-        return {"connected": False, "message": f"Failed to connect to {ip}:{port} - {str(e)}"}
-
-
-@router.post("/change-password")
-def change_password(
-    payload: ChangePasswordRequest,
-    cafe_id: int = 1,
-    db: Session = Depends(get_db),
-    current_user: dict = Depends(require_owner),
-):
-    user_id = current_user.get("user_id")
-    if user_id is not None:
-        user = db.query(models.User).filter(models.User.id == user_id).first()
-        if not user or not user.password_hash:
-            raise HTTPException(status_code=404, detail="User not found")
-        if not verify_password(payload.old_password, user.password_hash):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Incorrect old password"
-            )
-        user.password_hash = hash_password(payload.new_password)
-        db.commit()
-        return {"status": "success", "message": "Password updated successfully"}
-
-    cafe = db.query(models.Cafe).filter(models.Cafe.id == cafe_id).first()
-    if not cafe:
-        raise HTTPException(status_code=404, detail="Cafe not found")
-
-    expected_password = _get_expected_owner_password(db)
-    if not hmac.compare_digest(payload.old_password, expected_password):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Incorrect old password"
-        )
-
-    cafe.admin_password = payload.new_password
-    db.commit()
-    return {"status": "success", "message": "Password updated successfully"}
+        with socket.create_connection((payload.swipe_terminal_ip or "192.168.1.100",
+                                       payload.swipe_terminal_port or 8080), timeout=1.5):
+            return {"connected": True, "message": "Terminal is reachable."}
+    except OSError:
+        return {"connected": False, "message": "Could not reach the terminal."}

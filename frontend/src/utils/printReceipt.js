@@ -87,17 +87,28 @@ export function buildKotHtml({
 }
 
 export function buildBillHtml(order, settings = {}) {
-  const now = new Date().toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" });
-  const gst = ((order.total_amount * 0.05) / 1.05).toFixed(0);
-  const subtotal = (order.total_amount - parseFloat(gst)).toFixed(0);
+  const now = new Date(order.paid_at || order.created_at || Date.now()).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" });
   const cafeName = settings?.name || "BrewStock Cafe";
   const currency = settings?.currency_symbol || "Rs.";
+
+  const format = value => escapeHtml(currency) + Number(value ?? 0).toFixed(2);
+  const row = (label, value) => '<div class="row"><span>' + escapeHtml(label) + '</span><span>' + format(value) + '</span></div>';
+  const breakdown = [
+    ...(order.subtotal == null ? [] : [row("Subtotal", order.subtotal)]),
+    ...(order.discount_amount > 0 ? [row("Discount", -order.discount_amount)] : []),
+    ...(order.service_charge_amount > 0 ? [row("Service charge", order.service_charge_amount)] : []),
+    ...(order.charges || []).map(charge => row(charge.name, charge.amount)),
+    ...(order.loyalty_points_redeemed > 0 ? [row("Loyalty redemption", -order.loyalty_points_redeemed)] : []),
+  ].join("");
+  const cash = order.payment_method === "cash" && order.amount_tendered != null
+    ? row("Received", order.amount_tendered) + row("Change", order.change_returned)
+    : "";
 
   const itemsHtml = (order.order_items || [])
     .map((item) => `
       <div class="row">
         <span>${escapeHtml(item.quantity)}x ${escapeHtml(item.menu_item?.name || "Item")}</span>
-        <span>${escapeHtml(currency)}${Number(item.subtotal || 0).toFixed(0)}</span>
+        <span>${escapeHtml(currency)}${Number(item.subtotal || 0).toFixed(2)}</span>
       </div>
     `)
     .join("");
@@ -106,6 +117,8 @@ export function buildBillHtml(order, settings = {}) {
     <div class="receipt-wrap">
       <div class="center bold logo">${escapeHtml(cafeName)}</div>
       <div class="center">Thank you for visiting!</div>
+      ${order.bill_business_name ? '<div class="center">' + escapeHtml(order.bill_business_name) + '</div>' : ""}
+      ${order.bill_gstin ? "<div>GSTIN " + escapeHtml(order.bill_gstin) + "</div>" : ""}
       <div class="dashed-line"></div>
       <div>Order #: ${escapeHtml(order.id)}</div>
       <div>Date: ${escapeHtml(now)}</div>
@@ -117,21 +130,22 @@ export function buildBillHtml(order, settings = {}) {
       <div class="dashed-line"></div>
       ${itemsHtml}
       <div class="dashed-line"></div>
-      <div class="row"><span>Subtotal</span><span>${escapeHtml(currency)}${escapeHtml(subtotal)}</span></div>
-      <div class="row"><span>GST (5%)</span><span>${escapeHtml(currency)}${escapeHtml(gst)}</span></div>
+      ${order.subtotal == null ? "<div>Legacy order</div>" : ""}
+      ${breakdown}
       <div class="dashed-line"></div>
-      <div class="row big bold"><span>TOTAL</span><span>${escapeHtml(currency)}${Number(order.total_amount || 0).toFixed(0)}</span></div>
+      <div class="row big bold"><span>TOTAL</span><span>${escapeHtml(currency)}${Number(order.total_amount || 0).toFixed(2)}</span></div>
+      ${cash}
       <div class="dashed-line"></div>
       <div class="center" style="margin-top: 8px;">Powered by BrewStock</div>
     </div>
   `;
 }
 
-export function buildSettlementHtml({ settlementData, openingFloat, settings = {} }) {
+export function buildSettlementHtml({ settlementData, settings = {} }) {
   const currency = settings?.currency_symbol || "₹";
   const cafeName = settings?.name || "BREWSTOCK CAFÉ POS";
-  const floatVal = parseFloat(openingFloat || 0);
-  const expectedCash = floatVal + (settlementData.cash_revenue || 0);
+  const floatVal = Number(settlementData.opening_float ?? 0);
+  const expectedCash = Number(settlementData.expected_cash ?? 0);
 
   return `
     <div class="receipt-wrap">
