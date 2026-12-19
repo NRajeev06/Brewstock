@@ -24,6 +24,7 @@ export default function Reports({ settings }) {
   const COLORS = ["#94A3B8", "#3B82F6", "#10B981", "#8B5CF6", "#EF4444", "#F59E0B", "#06B6D4", "#EC4899"];
 
   const tooltipStyle = { background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: 8, color: "var(--text-primary)", fontSize: 12 };
+  const tooltipTextStyle = { color: "var(--text-primary)" };
 
   if (error) return <EmptyState title="Could not load reports" error />;
   if (!stats) return <Skeleton label="Loading reports" />;
@@ -54,7 +55,8 @@ export default function Reports({ settings }) {
                 <BarChart data={topData} layout="vertical" margin={{ left: 10 }}>
                   <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                   <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} width={90} />
-                  <Tooltip formatter={v => `${settings?.currency_symbol || "₹"}${v}`} contentStyle={tooltipStyle} />
+                  <Tooltip formatter={v => `${settings?.currency_symbol || "₹"}${v}`} contentStyle={tooltipStyle}
+                    labelStyle={tooltipTextStyle} itemStyle={tooltipTextStyle} />
                   <Bar isAnimationActive={false} dataKey="value" radius={[0, 6, 6, 0]}>
                     {topData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
                   </Bar>
@@ -75,7 +77,7 @@ export default function Reports({ settings }) {
                   <BarChart data={catData}>
                     <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                     <YAxis tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
-                    <Tooltip contentStyle={tooltipStyle} />
+                    <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipTextStyle} itemStyle={tooltipTextStyle} />
                     <Bar isAnimationActive={false} dataKey="count" name="Items" radius={[6, 6, 0, 0]}>
                       {catData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
                     </Bar>
