@@ -1,52 +1,24 @@
-import sqlite3
+"""Initialize an empty local SQLite database for manual development."""
 
-conn = sqlite3.connect("data/brewstock.db")
-cursor = conn.cursor()
+from pathlib import Path
 
-try:
-    cursor.execute("ALTER TABLE orders ADD COLUMN table_id INTEGER")
-    print("Added table_id")
-except:
-    print("table_id already exists")
+from database import DATABASE_URL, engine, SessionLocal
+import models
 
-try:
-    cursor.execute("ALTER TABLE orders ADD COLUMN payment_status TEXT DEFAULT 'unpaid'")
-    print("Added payment_status")
-except:
-    print("payment_status already exists")
 
-try:
-    cursor.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT")
-    print("Added payment_method")
-except:
-    print("payment_method already exists")
+def main():
+    if DATABASE_URL != "sqlite:///./data/brewstock.db":
+        raise SystemExit("This setup script accepts only the default local SQLite database.")
+    path = Path("data/brewstock.db")
+    if path.exists():
+        raise SystemExit("The local database already exists. Preserve it or use a fresh workspace.")
+    path.parent.mkdir(exist_ok=True)
+    models.Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        db.add(models.Cafe(id=1, name="BrewStock Café"))
+        db.commit()
+    print("Local café created. Run python -m scripts.create_owner --cafe-id 1 --email EMAIL --name NAME.")
 
-try:
-    cursor.execute("ALTER TABLE orders ADD COLUMN paid_at DATETIME")
-    print("Added paid_at")
-except:
-    print("paid_at already exists")
 
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS tables (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    cafe_id INTEGER,
-    name TEXT NOT NULL,
-    capacity INTEGER DEFAULT 4,
-    status TEXT DEFAULT 'available',
-    reserved_name TEXT,
-    reserved_time DATETIME,
-    reserved_phone TEXT
-)
-""")
-print("Tables table ready")
-
-try:
-    cursor.execute("INSERT INTO cafes (name) VALUES ('BrewStock Cafe')")
-    print("Cafe created!")
-except:
-    print("Cafe may already exist")
-
-conn.commit()
-conn.close()
-print("All done!")
+if __name__ == "__main__":
+    main()

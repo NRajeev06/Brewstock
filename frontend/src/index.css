@@ -52,6 +52,38 @@
   --border-dark: #2563EB;
 }
 
+.account-form {
+  display: grid;
+  gap: 12px;
+  max-width: 36rem;
+}
+
+.account-form select, .team-member select, .cart-order-type select {
+  min-height: 44px;
+  padding: 8px 10px;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.account-links, .team-member {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-block: 12px;
+}
+
+.account-links a { color: var(--accent-color); }
+.bill-amounts { display: grid; gap: 8px; margin-block: 12px; }
+.bill-amounts > div { display: flex; gap: 12px; justify-content: space-between; }
+.bill-amounts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.bill-total { font-weight: 700; border-top: 1px solid var(--border-color); padding-top: 8px; }
+.payment-short { color: var(--status-danger); }
+.cash-change strong { display: block; font-size: 2rem; }
+.cart-order-type { display: grid; gap: 6px; margin-bottom: 12px; }
+
 :root {
   --space-1: 4px;
   --space-2: 8px;

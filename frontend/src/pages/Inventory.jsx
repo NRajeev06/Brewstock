@@ -273,7 +273,7 @@ export default function Inventory({ settings }) {
                     </td>
                     <td style={{ padding: "13px 16px", color: "var(--text-secondary)", fontSize: 14 }}>{item.min_stock} {item.unit}</td>
                     <td style={{ padding: "13px 16px", color: "var(--text-secondary)", fontSize: 14 }}>{settings?.currency_symbol || "₹"}{item.unit_price.toFixed(0)}</td>
-                    <td style={{ padding: "13px 16px", fontWeight: 600, fontSize: 14, color: "var(--text-primary)" }}>{settings?.currency_symbol || "₹"}{(item.stock * item.unit_price).toFixed(0)}</td>
+                    <td style={{ padding: "13px 16px", fontWeight: 600, fontSize: 14, color: "var(--text-primary)" }}>{settings?.currency_symbol || "₹"}{Number(item.inventory_value ?? 0).toFixed(2)}</td>
                     <td style={{ padding: "13px 16px", color: "var(--text-secondary)", fontSize: 14 }}>{item.expiry_date || "—"}</td>
                     <td style={{ padding: "13px 16px", color: "var(--text-secondary)", fontSize: 14 }}>{item.supplier?.name || "—"}</td>
                     <td style={{ padding: "13px 16px" }}>

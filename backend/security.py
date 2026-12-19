@@ -3,192 +3,145 @@ import hashlib
 import hmac
 import json
 import os
-import secrets
-import threading
 import time
-from collections import defaultdict, deque
-from typing import Optional
+from functools import lru_cache
+from datetime import datetime
 
-from fastapi import Depends, HTTPException, Request, status
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+import models
+from database import get_db
+from rate_limits import enforce, setting
 
 bearer_scheme = HTTPBearer(auto_error=False)
+ROLES = ("owner", "staff")
 
 
-def hash_password(password: str) -> str:
-    salt = secrets.token_hex(16)
-    iterations = 200_000
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
-    return f"pbkdf2_sha256${iterations}${salt}${dk.hex()}"
+@lru_cache(maxsize=1)
+def password_hasher():
+    return PasswordHasher(time_cost=max(2, setting("ARGON2_TIME_COST", 2)),
+                          memory_cost=max(19456, setting("ARGON2_MEMORY_KIB", 19456)), parallelism=1)
 
 
-def verify_password(password: str, stored_hash: str) -> bool:
-    if not stored_hash or "$" not in stored_hash:
-        return False
+def check_password_strength(password: str):
+    common = {"password123", "password1234", "1234567890", "qwerty12345", "letmein123", "admin12345"}
+    if not 10 <= len(password) <= 128 or not password.strip() or len(set(password.casefold())) < 4 or password.casefold() in common:
+        raise HTTPException(400, "Choose a stronger password of 10 to 128 characters.")
+
+
+def hash_password(password):
+    check_password_strength(password)
+    return password_hasher().hash(password)
+
+
+def verify_password(password, stored_hash):
     try:
-        algo, iter_str, salt, expected_hex = stored_hash.split("$", 3)
-        if algo != "pbkdf2_sha256":
-            return False
-        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), int(iter_str))
-        return hmac.compare_digest(dk.hex(), expected_hex)
-    except Exception:
+        return password_hasher().verify(stored_hash, password)
+    except (VerificationError, InvalidHashError):
         return False
 
 
-def get_jwt_secret() -> str:
-    return os.getenv("JWT_SECRET") or "brewstock-dev-jwt-secret-change-in-production"
+def jwt_secret():
+    secret = os.getenv("JWT_SECRET", "")
+    if len(secret.encode()) < 32:
+        raise RuntimeError("Configure JWT_SECRET with at least 32 bytes of random data.")
+    return secret.encode()
 
 
-def get_jwt_expire_minutes() -> int:
-    try:
-        return max(1, int(os.getenv("JWT_EXPIRE_MINUTES", "480")))
-    except ValueError:
-        return 480
+def encode(value):
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+def decode(value):
+    if not value or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for c in value):
+        raise ValueError("Invalid token encoding")
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def _b64url_decode(data: str) -> bytes:
-    padding = "=" * (-len(data) % 4)
-    return base64.urlsafe_b64decode(data + padding)
+def unauthorized():
+    return HTTPException(401, "Sign in to continue.", headers={"WWW-Authenticate": "Bearer"})
 
 
-def create_access_token(
-    subject: str = "owner",
-    user_id: Optional[int] = None,
-    name: Optional[str] = None,
-    role: str = "owner",
-    cafe_id: int = 1,
-) -> str:
+def access_lifetime():
+    return min(30, max(15, setting("ACCESS_TOKEN_MINUTES", 20))) * 60
+
+
+def create_access_token(user, family):
+    header = encode(b'{"alg":"HS256","typ":"JWT"}')
     now = int(time.time())
-    exp = now + get_jwt_expire_minutes() * 60
-    header = {"alg": "HS256", "typ": "JWT"}
-    payload = {
-        "sub": subject,
-        "role": role,
-        "cafe_id": int(cafe_id or 1),
-        "iat": now,
-        "exp": exp,
-    }
-    if user_id is not None:
-        payload["user_id"] = user_id
-    if name:
-        payload["name"] = name
-
-    header_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
-    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-    sig = hmac.new(get_jwt_secret().encode("utf-8"), signing_input, hashlib.sha256).digest()
-    return f"{header_b64}.{payload_b64}.{_b64url_encode(sig)}"
+    claims = encode(json.dumps({"iss": "brewstock", "sub": str(user.id), "ver": user.token_version or 0,
+                                "sid": family, "iat": now, "exp": now + access_lifetime()},
+                               separators=(",", ":")).encode())
+    signature = hmac.digest(jwt_secret(), f"{header}.{claims}".encode("ascii"), "sha256")
+    return f"{header}.{claims}.{encode(signature)}"
 
 
-def verify_access_token(token: str) -> dict:
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing authentication token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    parts = token.split(".")
-    if len(parts) != 3:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    header_b64, payload_b64, sig_b64 = parts
+def verify_access_token(token):
+    if len(token) > 2048:
+        raise unauthorized()
     try:
-        header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
-        if header.get("alg") != "HS256":
-            raise ValueError("Unsupported algorithm")
-        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-        expected_sig = hmac.new(get_jwt_secret().encode("utf-8"), signing_input, hashlib.sha256).digest()
-        actual_sig = _b64url_decode(sig_b64)
-        if not hmac.compare_digest(expected_sig, actual_sig):
-            raise ValueError("Invalid signature")
-        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or malformed session token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    exp = payload.get("exp")
-    if not isinstance(exp, (int, float)) or time.time() >= exp:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired. Please log in again.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return payload
+        header, payload, signature = token.split(".")
+        if json.loads(decode(header)) != {"alg": "HS256", "typ": "JWT"}:
+            raise ValueError
+        expected = hmac.digest(jwt_secret(), f"{header}.{payload}".encode("ascii"), "sha256")
+        if not hmac.compare_digest(decode(signature), expected):
+            raise ValueError
+        claims = json.loads(decode(payload))
+        if (claims["iss"] != "brewstock" or type(claims["exp"]) is not int or time.time() >= claims["exp"]
+                or not isinstance(claims["sid"], str) or type(claims["ver"]) is not int):
+            raise ValueError
+        return {**claims, "user_id": int(claims["sub"])}
+    except (ValueError, KeyError, TypeError, UnicodeError, OverflowError):
+        raise unauthorized() from None
 
 
-def require_owner(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-) -> dict:
-    if not credentials or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return verify_access_token(credentials.credentials)
+def user_info(user):
+    return {"id": user.id, "name": user.name, "email": user.email, "role": user.role, "cafe_id": user.cafe_id}
 
 
 def get_optional_owner(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-) -> Optional[dict]:
-    if not credentials or not credentials.credentials:
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> dict | None:
+    if credentials is None:
+        if request.headers.get("authorization"):
+            raise unauthorized()
         return None
-    return verify_access_token(credentials.credentials)
+    claims = verify_access_token(credentials.credentials)
+    user = db.get(models.User, claims["user_id"])
+    if (not user or not user.is_active or not user.email_verified_at or user.role not in ROLES
+            or claims["ver"] != (user.token_version or 0)):
+        raise unauthorized()
+    session = db.query(models.RefreshSession.id).filter_by(
+        user_id=user.id, family=claims["sid"], token_version=claims["ver"], used_at=None, revoked_at=None,
+    ).filter(models.RefreshSession.expires_at > datetime.utcnow()).first()
+    if session is None:
+        raise unauthorized()
+    enforce(request, "authenticated", 120, 60, str(user.id), include_ip=False)
+    return {**user_info(user), "user_id": user.id, "family": claims["sid"]}
+
+
+def require_account(owner: dict | None = Depends(get_optional_owner)):
+    if owner is None:
+        raise unauthorized()
+    return owner
+
+
+def require_role(*roles):
+    def check(account: dict = Depends(require_account)):
+        if account["role"] not in roles:
+            raise HTTPException(403, "Your role cannot perform this action.")
+        return account
+    return check
+
+
+require_owner = require_role("owner")
 
 
 def get_owner_cafe_id(owner: dict) -> int:
-    try:
-        return int(owner.get("cafe_id") or 1)
-    except (TypeError, ValueError):
-        return 1
-
-
-_rate_lock = threading.Lock()
-_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
-
-
-def _get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
-
-
-def check_public_order_rate_limit(request: Request) -> None:
-    """Basic sliding-window rate limiter for unauthenticated customer QR orders."""
-    try:
-        max_requests = max(1, int(os.getenv("ORDER_RATE_LIMIT_MAX", "10")))
-    except ValueError:
-        max_requests = 10
-    try:
-        window_seconds = max(1, int(os.getenv("ORDER_RATE_LIMIT_WINDOW", "60")))
-    except ValueError:
-        window_seconds = 60
-
-    ip = _get_client_ip(request)
-    now = time.monotonic()
-    cutoff = now - window_seconds
-
-    with _rate_lock:
-        bucket = _rate_buckets[ip]
-        while bucket and bucket[0] <= cutoff:
-            bucket.popleft()
-        if len(bucket) >= max_requests:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many orders submitted. Please wait a minute before trying again.",
-            )
-        bucket.append(now)
+    return owner["cafe_id"]

@@ -1,12 +1,13 @@
 import { PartyPopper as UIPartyPopper, Utensils as UIUtensils } from "lucide-react";
 import Modal from "../components/Modal";
-import { EmptyState, Skeleton, Tabs } from "../components/UI";
+import { Button, EmptyState, Skeleton, Tabs } from "../components/UI";
 import { useEffect, useState } from "react";
-import { API_URL, createPublicOrder } from "../api";
+import { apiError, createPublicOrder, publicMenu } from "../api";
+import { BillAmounts } from "../components/BillingSummary";
+import { formatMoney, useOrderQuote } from "../billingView";
 
 const match = window.location.pathname.match(/^\/menu\/(\d+)/);
 const CAFE_ID = match ? parseInt(match[1], 10) : 1;
-const GST_RATE = 0.05;
 
 export default function CustomerMenu({ settings: propSettings }) {
   const [categories, setCategories] = useState([]);
@@ -29,20 +30,11 @@ export default function CustomerMenu({ settings: propSettings }) {
   }, [propSettings]);
 
   useEffect(() => {
-    Promise.all([
-      fetch(`${API_URL}/menu/categories?cafe_id=${CAFE_ID}`).then(response => {
-        if (!response.ok) throw new Error("Menu request failed");
-        return response.json();
-      }),
-      fetch(`${API_URL}/menu/items?cafe_id=${CAFE_ID}`).then(response => {
-        if (!response.ok) throw new Error("Menu request failed");
-        return response.json();
-      }),
-    ]).then(([cats, menuItems]) => {
+    publicMenu(CAFE_ID).then(([cats, menuItems]) => {
       setCategories(Array.isArray(cats) ? cats : []);
       setItems(Array.isArray(menuItems) ? menuItems.filter(i => i.is_available) : []);
       setLoading(false);
-    }).catch(() => { setLoadError(true); setLoading(false); });
+    }).catch(error => { setLoadError(apiError(error)); setLoading(false); });
   }, []);
 
   const filtered = activeCategory === "all"
@@ -62,31 +54,29 @@ export default function CustomerMenu({ settings: propSettings }) {
   };
 
   const cartCount = cart.reduce((s, c) => s + c.qty, 0);
-  const subtotal = cart.reduce((s, c) => s + c.price * c.qty, 0);
-  const gst = subtotal * GST_RATE;
-  const total = subtotal + gst;
+  const [orderType, setOrderType] = useState("dine_in");
+  const orderInput = { order_type: orderType, items: cart.map(item => ({ menu_item_id: item.id, quantity: item.qty })) };
+  const { quote, pending: quotePending, error: quoteError, retry: retryQuote } = useOrderQuote(orderInput, cart.length > 0, CAFE_ID, true);
+  const currency = settings?.currency_symbol || "₹";
+  const [orderError, setOrderError] = useState("");
 
   const placeOrder = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || !quote || placing) return;
     setPlacing(true);
+    setOrderError("");
     try {
       const res = await createPublicOrder({
+        ...orderInput,
         customer_name: orderForm.name || null,
-        table_number: orderForm.table || null,
+        table_number: orderType === "dine_in" ? orderForm.table || null : null,
         note: orderForm.note || null,
-        items: cart.map(c => ({
-          menu_item_id: c.id,
-          quantity: c.qty,
-          unit_price: c.price,
-          subtotal: parseFloat((c.price * c.qty).toFixed(2))
-        }))
       }, CAFE_ID);
       setOrderId(res.id);
       setOrderPlaced(true);
       setCart([]);
       setCartOpen(false);
     } catch (e) {
-      alert(e.response?.data?.detail || "Failed to place order. Please try again.");
+      setOrderError(apiError(e, "Failed to place order."));
     } finally {
       setPlacing(false);
     }
@@ -106,7 +96,7 @@ export default function CustomerMenu({ settings: propSettings }) {
   );
 
   if (loading) return <Skeleton label="Loading menu" />;
-  if (loadError) return <EmptyState title="Could not load the menu" error />;
+  if (loadError) return <EmptyState title={loadError || "Could not load the menu"} error />;
 
   return (
     <div className="public-menu">
@@ -124,7 +114,6 @@ export default function CustomerMenu({ settings: propSettings }) {
           <div className="public-menu-grid">
             {filtered.map(item => {
               const cartItem = cart.find(c => c.id === item.id);
-              const itemGST = item.price * GST_RATE;
               return (
                 <div key={item.id} className="menu-item" style={{
                   background: "var(--bg-card)", borderRadius: 8, overflow: "hidden",
@@ -150,7 +139,6 @@ export default function CustomerMenu({ settings: propSettings }) {
                     <div className="item-order" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                       <div>
                         <div style={{ fontWeight: 700, fontSize: 16, color: "var(--accent-color)" }}>{settings?.currency_symbol || "₹"}{item.price}</div>
-                        <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>+{settings?.currency_symbol || "₹"}{itemGST.toFixed(0)} GST</div>
                       </div>
                       {cartItem ? (
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -189,7 +177,7 @@ export default function CustomerMenu({ settings: propSettings }) {
           }}>
             <span style={{ background: "var(--accent-color)", borderRadius: 8, padding: "2px 10px", fontSize: 14, color: "var(--accent-ink)" }}>{cartCount}</span>
             <span>View Cart</span>
-            <span style={{ color: "var(--accent-color)", fontWeight: 700 }}>{settings?.currency_symbol || "₹"}{total.toFixed(0)}</span>
+            <span style={{ color: "var(--accent-color)", fontWeight: 700 }}>{formatMoney(quote?.total_amount, currency)}</span>
           </button>
         </div>
       )}
@@ -212,11 +200,16 @@ export default function CustomerMenu({ settings: propSettings }) {
                     width: 30, height: 30, borderRadius: 8, border: "none",
                     background: "var(--accent-color)", color: "var(--accent-ink)", fontWeight: 700, fontSize: 16
                   }}>+</button>
-                  <span style={{ minWidth: 55, textAlign: "right", fontWeight: 600, color: "var(--status-success)" }}>{settings?.currency_symbol || "₹"}{(item.price * item.qty).toFixed(0)}</span>
+                  <span style={{ minWidth: 55, textAlign: "right", fontWeight: 600, color: "var(--status-success)" }}>{formatMoney(quote?.lines?.find(line => line.menu_item_id === item.id)?.subtotal, currency)}</span>
                 </div>
               </div>
             ))}
 
+            <label className="cart-order-type">Order type
+              <select value={orderType} onChange={e => setOrderType(e.target.value)}>
+                <option value="dine_in">Dine in</option><option value="takeaway">Takeaway</option>
+              </select>
+            </label>
             <div style={{ marginBottom: 16 }}>
               <input aria-label="Your name (optional)"
                 placeholder="Your name (optional)"
@@ -224,12 +217,12 @@ export default function CustomerMenu({ settings: propSettings }) {
                 onChange={e => setOrderForm(p => ({ ...p, name: e.target.value }))}
                 style={{ width: "100%", padding: "12px 16px", borderRadius: 8, border: "1px solid var(--border-color)", fontSize: 14, outline: "none", marginBottom: 10, boxSizing: "border-box", background: "var(--bg-input)", color: "var(--text-primary)" }}
               />
-              <input aria-label="Table number (optional)"
+              {orderType === "dine_in" && <input aria-label="Table number (optional)"
                 placeholder="Table number (optional)"
                 value={orderForm.table}
                 onChange={e => setOrderForm(p => ({ ...p, table: e.target.value }))}
                 style={{ width: "100%", padding: "12px 16px", borderRadius: 8, border: "1px solid var(--border-color)", fontSize: 14, outline: "none", marginBottom: 10, boxSizing: "border-box", background: "var(--bg-input)", color: "var(--text-primary)" }}
-              />
+              />}
               <input aria-label="Any special requests? (optional)"
                 placeholder="Any special requests? (optional)"
                 value={orderForm.note}
@@ -238,19 +231,11 @@ export default function CustomerMenu({ settings: propSettings }) {
               />
             </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-              <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>Subtotal</span>
-              <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{settings?.currency_symbol || "₹"}{subtotal.toFixed(0)}</span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
-              <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>GST (5%)</span>
-              <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{settings?.currency_symbol || "₹"}{gst.toFixed(0)}</span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16, paddingTop: 12, borderTop: "1px solid var(--border-color)" }}>
-              <span style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)" }}>Total</span>
-              <span style={{ fontWeight: 700, fontSize: 20, color: "var(--accent-color)" }}>{settings?.currency_symbol || "₹"}{total.toFixed(0)}</span>
-            </div>
-            <div className="sticky-checkout"><button onClick={placeOrder} disabled={placing} style={{
+            {quote && <BillAmounts bill={quote} currency={currency} />}
+            {quotePending && <p role="status">Updating order total…</p>}
+            {quoteError && <p role="alert">{quoteError} <Button type="button" onClick={retryQuote}>Retry total</Button></p>}
+            {orderError && <p role="alert">{orderError}</p>}
+            <div className="sticky-checkout"><button onClick={placeOrder} disabled={placing || !quote} style={{
               width: "100%", background: placing ? "#9CA3AF" : "var(--accent-color)",
               color: "var(--accent-ink)", border: "none", padding: "16px", borderRadius: 8,
               fontWeight: 700, fontSize: 16

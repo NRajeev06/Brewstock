@@ -1,6 +1,7 @@
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field, field_validator
+from typing import Annotated, Literal, Optional
 from datetime import date, datetime
+from decimal import Decimal
 
 
 # ─── Category ────────────────────────────────────────────────
@@ -48,13 +49,14 @@ class ItemBase(BaseModel):
 
 class ItemCreate(ItemBase):
     cafe_id: int
+    unit_price: Decimal = Field(default=Decimal(0), ge=0, le=100000000)
 
 class ItemUpdate(BaseModel):
     name: Optional[str] = None
     unit: Optional[str] = None
     stock: Optional[float] = None
     min_stock: Optional[float] = None
-    unit_price: Optional[float] = None
+    unit_price: Annotated[Decimal, Field(ge=0, le=100000000)] | None = None
     expiry_date: Optional[date] = None
     category_id: Optional[int] = None
     supplier_id: Optional[int] = None
@@ -66,6 +68,7 @@ class ItemOut(ItemBase):
     category: Optional[CategoryOut] = None
     supplier: Optional[SupplierOut] = None
     is_low_stock: bool = False
+    inventory_value: float = 0
 
     class Config:
         from_attributes = True
@@ -132,10 +135,12 @@ class MenuItemBase(BaseModel):
     category_id: Optional[int] = None
 
 class MenuItemCreate(MenuItemBase):
+    price: Decimal = Field(ge=0, lt=100000000)
     cafe_id: int
     ingredients: list[MenuItemIngredientIn] = []
 
 class MenuItemUpdate(MenuItemBase):
+    price: Decimal = Field(ge=0, lt=100000000)
     ingredients: list[MenuItemIngredientIn] = []
 
 class MenuItemOut(MenuItemBase):
@@ -199,10 +204,15 @@ class CustomerOut(CustomerBase):
 class OrderItemCreate(BaseModel):
     menu_item_id: int
     quantity: int
-    unit_price: Optional[float] = None
-    subtotal: Optional[float] = None
+
+
+class NewOrderItem(OrderItemCreate):
+    menu_item_id: int = Field(gt=0, strict=True)
+    quantity: int = Field(ge=1, le=20, strict=True)
 
 class OrderItemOut(OrderItemCreate):
+    unit_price: float
+    subtotal: float
     id: int
     order_id: int
     menu_item: Optional[MenuItemOut] = None
@@ -210,18 +220,26 @@ class OrderItemOut(OrderItemCreate):
         from_attributes = True
 
 class OrderCreate(BaseModel):
-    cafe_id: int
-    customer_name: Optional[str] = None
+    cafe_id: int = Field(gt=0)
+    customer_name: Optional[str] = Field(default=None, max_length=200)
     customer_id: Optional[int] = None
     table_id: Optional[int] = None
-    table_number: Optional[str] = None
-    discount_amount: Optional[float] = 0.0
-    discount_type: Optional[str] = "none"
-    discount_value: Optional[float] = 0.0
-    service_charge_amount: Optional[float] = 0.0
-    loyalty_points_redeemed: Optional[int] = 0
-    note: Optional[str] = None
-    items: list[OrderItemCreate]
+    table_number: Optional[str] = Field(default=None, max_length=80)
+    order_type: Literal["dine_in", "takeaway"] = "dine_in"
+    discount_type: Literal["none", "percent", "fixed"] = "none"
+    discount_value: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    loyalty_points_redeemed: int = Field(default=0, ge=0, le=1000000)
+    note: Optional[str] = Field(default=None, max_length=1000)
+    items: list[NewOrderItem] = Field(min_length=1, max_length=50)
+
+
+class OrderChargeOut(BaseModel):
+    name: str
+    type: str
+    rate: float
+    amount: float
+    class Config:
+        from_attributes = True
 
 class OrderOut(BaseModel):
     id: int
@@ -234,6 +252,13 @@ class OrderOut(BaseModel):
     payment_status: str
     payment_method: Optional[str] = None
     total_amount: float
+    subtotal: Optional[float] = None
+    amount_tendered: Optional[float] = None
+    order_type: Optional[str] = None
+    change_returned: Optional[float] = None
+    bill_business_name: Optional[str] = None
+    bill_gstin: Optional[str] = None
+    charges: list[OrderChargeOut] = Field(default_factory=list)
     discount_amount: Optional[float] = 0.0
     discount_type: Optional[str] = "none"
     discount_value: Optional[float] = 0.0
@@ -245,6 +270,14 @@ class OrderOut(BaseModel):
     paid_at: Optional[datetime] = None
     order_items: list[OrderItemOut] = []
     customer: Optional[CustomerOut] = None
+
+    @field_validator("status", "payment_status", mode="before")
+    @classmethod
+    def legacy_status(cls, value, info):
+        if value is None:
+            return "pending" if info.field_name == "status" else "unpaid"
+        return value
+
     class Config:
         from_attributes = True
 
@@ -253,3 +286,8 @@ class OrderStatusUpdate(BaseModel):
 
 class PaymentUpdate(BaseModel):
     payment_method: str  # cash, card, upi
+    amount_tendered: Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)] | None = None
+
+
+class CashQuote(BaseModel):
+    amount_tendered: Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)] | None = None

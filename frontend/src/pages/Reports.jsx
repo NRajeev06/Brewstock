@@ -1,34 +1,24 @@
 import { Download as UIDownload } from "lucide-react";
 import { EmptyState, Skeleton } from "../components/UI";
 import { useEffect, useState } from "react";
-import { getDashboard, getItems, exportCSV } from "../api";
+import { getDashboard, getInventoryBreakdown, exportCSV } from "../api";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 export default function Reports({ settings }) {
   const [stats, setStats] = useState(null);
   const [error, setError] = useState(false);
-  const [items, setItems] = useState([]);
+  const [inventory, setInventory] = useState(null);
 
   useEffect(() => {
-    Promise.all([getDashboard(), getItems()]).then(([dashboard, inventory]) => {
+    Promise.all([getDashboard(), getInventoryBreakdown()]).then(([dashboard, data]) => {
       setStats(dashboard);
-      setItems(inventory);
+      setInventory(data);
     }).catch(() => setError(true));
   }, []);
 
-  const catMap = {};
-  items.forEach(i => {
-    const cat = i.category?.name || "Uncategorised";
-    if (!catMap[cat]) catMap[cat] = { name: cat, count: 0, value: 0 };
-    catMap[cat].count++;
-    catMap[cat].value += i.stock * i.unit_price;
-  });
-  const catData = Object.values(catMap);
-
-  const topItems = [...items].sort((a, b) => (b.stock * b.unit_price) - (a.stock * a.unit_price)).slice(0, 8);
-  const topData = topItems.map(i => ({
-    name: i.name.length > 14 ? i.name.slice(0, 14) + "…" : i.name,
-    value: parseFloat((i.stock * i.unit_price).toFixed(2))
+  const catData = inventory?.categories || [];
+  const topData = (inventory?.top_items || []).map(item => ({
+    ...item, name: item.name.length > 14 ? item.name.slice(0, 14) + "…" : item.name,
   }));
 
   const COLORS = ["#94A3B8", "#3B82F6", "#10B981", "#8B5CF6", "#EF4444", "#F59E0B", "#06B6D4", "#EC4899"];

@@ -1,10 +1,18 @@
-from fastapi import APIRouter, Depends
+import csv
+import io
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func
+from sqlalchemy import case, func
 from database import get_db
 from security import require_owner, get_owner_cafe_id
 from datetime import datetime, timedelta
 import models
+from billing import money, ZERO
+from sqlalchemy.orm import selectinload
 
 router = APIRouter(prefix="/revenue", tags=["Revenue"])
 
@@ -27,29 +35,31 @@ def get_date_range(period: str):
 def get_revenue_summary(cafe_id: int = 1, period: str = "today", db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     cafe_id = get_owner_cafe_id(owner)
     start, end = get_date_range(period)
+    activity = case((models.Order.payment_status == "paid", func.coalesce(models.Order.paid_at, models.Order.created_at)),
+                    else_=models.Order.created_at)
 
     # Fetch orders in period that are paid or completed
     revenue_orders = db.query(models.Order).options(
-        joinedload(models.Order.order_items).joinedload(models.OrderItem.menu_item)
+        joinedload(models.Order.order_items).joinedload(models.OrderItem.menu_item), selectinload(models.Order.charges)
     ).filter(
         models.Order.cafe_id == cafe_id,
-        models.Order.created_at >= start,
-        models.Order.created_at <= end,
+        activity >= start,
+        activity <= end,
         (models.Order.payment_status == "paid") | (models.Order.status == "completed")
     ).order_by(models.Order.created_at.desc()).all()
 
     paid_orders = [o for o in revenue_orders if o.payment_status == "paid"]
 
-    total_revenue = sum(o.total_amount for o in paid_orders)
+    total_revenue = sum(money(o.total_amount) for o in paid_orders)
     total_orders = len(paid_orders)
     completed_orders_count = sum(1 for o in revenue_orders if o.status == "completed")
     avg_bill = total_revenue / total_orders if total_orders > 0 else 0
 
     # Payment method breakdown
-    payment_breakdown = {"cash": 0.0, "card": 0.0, "upi": 0.0}
+    payment_breakdown = {"cash": ZERO, "card": ZERO, "upi": ZERO}
     for o in paid_orders:
         if o.payment_method in payment_breakdown:
-            payment_breakdown[o.payment_method] += o.total_amount
+            payment_breakdown[o.payment_method] += money(o.total_amount)
 
     # Top selling items
     item_sales = {}
@@ -59,7 +69,7 @@ def get_revenue_summary(cafe_id: int = 1, period: str = "today", db: Session = D
             if name not in item_sales:
                 item_sales[name] = {"name": name, "qty": 0, "revenue": 0}
             item_sales[name]["qty"] += oi.quantity
-            item_sales[name]["revenue"] += oi.subtotal
+            item_sales[name]["revenue"] += money(oi.subtotal)
 
     top_items = sorted(item_sales.values(), key=lambda x: x["revenue"], reverse=True)[:8]
 
@@ -67,10 +77,10 @@ def get_revenue_summary(cafe_id: int = 1, period: str = "today", db: Session = D
     hourly = {}
     if period == "today":
         for o in paid_orders:
-            hour = o.created_at.strftime("%H:00")
+            hour = (o.paid_at or o.created_at).strftime("%H:00")
             if hour not in hourly:
                 hourly[hour] = {"hour": hour, "revenue": 0, "orders": 0}
-            hourly[hour]["revenue"] += o.total_amount
+            hourly[hour]["revenue"] += money(o.total_amount)
             hourly[hour]["orders"] += 1
     hourly_data = sorted(hourly.values(), key=lambda x: x["hour"])
 
@@ -78,10 +88,10 @@ def get_revenue_summary(cafe_id: int = 1, period: str = "today", db: Session = D
     daily = {}
     if period != "today":
         for o in paid_orders:
-            day = o.created_at.strftime("%d %b")
+            day = (o.paid_at or o.created_at).strftime("%d %b")
             if day not in daily:
                 daily[day] = {"day": day, "revenue": 0, "orders": 0}
-            daily[day]["revenue"] += o.total_amount
+            daily[day]["revenue"] += money(o.total_amount)
             daily[day]["orders"] += 1
     daily_data = sorted(daily.values(), key=lambda x: x["day"])
 
@@ -105,19 +115,36 @@ def get_revenue_summary(cafe_id: int = 1, period: str = "today", db: Session = D
             "status": o.status,
             "payment_status": o.payment_status,
             "payment_method": o.payment_method or "N/A",
-            "total_amount": round(o.total_amount, 2),
+            "subtotal": o.subtotal,
+            "order_type": o.order_type,
+            "discount_amount": o.discount_amount,
+            "service_charge_amount": o.service_charge_amount,
+            "loyalty_points_redeemed": o.loyalty_points_redeemed,
+            "amount_tendered": o.amount_tendered,
+            "change_returned": o.change_returned,
+            "bill_business_name": o.bill_business_name,
+            "bill_gstin": o.bill_gstin,
+            "charges": [{"name": c.name, "type": c.type, "rate": c.rate, "amount": c.amount} for c in o.charges],
+            "total_amount": money(o.total_amount),
             "note": o.note,
             "created_at": o.created_at.isoformat() if o.created_at else None,
             "paid_at": o.paid_at.isoformat() if o.paid_at else None,
             "items": items_detail
         })
 
+    charges_by_name = {}
+    for order in paid_orders:
+        for charge in order.charges:
+            charges_by_name[charge.name] = charges_by_name.get(charge.name, ZERO) + charge.amount
+
     return {
+        "charges_by_name": charges_by_name,
+        "total_charges_collected": sum(charges_by_name.values(), ZERO),
         "period": period,
-        "total_revenue": round(total_revenue, 2),
+        "total_revenue": money(total_revenue),
         "total_orders": total_orders,
         "completed_orders_count": completed_orders_count,
-        "avg_bill": round(avg_bill, 2),
+        "avg_bill": money(avg_bill),
         "payment_breakdown": payment_breakdown,
         "top_items": top_items,
         "hourly_data": hourly_data,
@@ -126,8 +153,27 @@ def get_revenue_summary(cafe_id: int = 1, period: str = "today", db: Session = D
     }
 
 
+@router.get("/export/csv")
+def export_revenue(period: str = "today", db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+    report = get_revenue_summary(period=period, db=db, owner=owner)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Order", "Status", "Payment", "Subtotal", "Charges", "Total", "Received", "Change"])
+    for order in report["completed_orders"]:
+        if order["payment_status"] != "paid":
+            continue
+        charges = ", ".join(f"{c['name']} {c['amount']:.2f}" for c in order["charges"])
+        if charges.lstrip().startswith(("=", "+", "-", "@")):
+            charges = "'" + charges
+        writer.writerow([order["id"], order["payment_status"], order["payment_method"], order["subtotal"], charges,
+                         order["total_amount"], order["amount_tendered"], order["change_returned"]])
+    return Response(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="revenue.csv"'})
+
+
 @router.get("/daily-settlement")
-def get_daily_settlement(cafe_id: int = 1, date_str: str = None, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+def get_daily_settlement(cafe_id: int = 1, date_str: str = None, db: Session = Depends(get_db),
+                         owner: dict = Depends(require_owner),
+                         opening_float: Annotated[Decimal, Query(ge=0, le=100000000)] = Decimal(0)):
     cafe_id = get_owner_cafe_id(owner)
     now = datetime.utcnow()
     if date_str:
@@ -152,22 +198,25 @@ def get_daily_settlement(cafe_id: int = 1, date_str: str = None, db: Session = D
     paid_orders = [o for o in orders if o.payment_status == "paid"]
     unpaid_orders = [o for o in orders if o.payment_status != "paid"]
 
-    total_revenue = sum(o.total_amount for o in paid_orders)
-    cash_revenue = sum(o.total_amount for o in paid_orders if o.payment_method == "cash")
-    card_revenue = sum(o.total_amount for o in paid_orders if o.payment_method == "card")
-    upi_revenue = sum(o.total_amount for o in paid_orders if o.payment_method == "upi")
+    total_revenue = sum(money(o.total_amount) for o in paid_orders)
+    cash_revenue = sum(money(o.total_amount) for o in paid_orders if o.payment_method == "cash")
+    card_revenue = sum(money(o.total_amount) for o in paid_orders if o.payment_method == "card")
+    upi_revenue = sum(money(o.total_amount) for o in paid_orders if o.payment_method == "upi")
 
-    dine_in_orders = sum(1 for o in orders if (o.note and "DINE IN" in o.note) or (o.table_number and o.table_number != "N/A"))
-    takeaway_orders = sum(1 for o in orders if (o.note and "TAKEAWAY" in o.note) or not o.table_number or o.table_number == "N/A")
+    dine_in_orders = sum(1 for o in orders if o.order_type == "dine_in" or (
+        o.order_type is None and "TAKEAWAY" not in (o.note or "") and
+        ("DINE IN" in (o.note or "") or o.table_number not in (None, "", "N/A"))
+    ))
+    takeaway_orders = len(orders) - dine_in_orders
 
     item_sales = {}
     for o in paid_orders:
         for oi in o.order_items:
             name = oi.menu_item.name if oi.menu_item else f"Item #{oi.menu_item_id}"
             if name not in item_sales:
-                item_sales[name] = {"name": name, "qty": 0, "subtotal": 0.0}
+                item_sales[name] = {"name": name, "qty": 0, "subtotal": ZERO}
             item_sales[name]["qty"] += oi.quantity
-            item_sales[name]["subtotal"] += oi.subtotal
+            item_sales[name]["subtotal"] += money(oi.subtotal)
 
     top_items = sorted(item_sales.values(), key=lambda x: x["subtotal"], reverse=True)[:5]
 
@@ -181,12 +230,14 @@ def get_daily_settlement(cafe_id: int = 1, date_str: str = None, db: Session = D
         "completed_orders": sum(1 for o in orders if o.status == "completed"),
         "paid_orders": len(paid_orders),
         "unpaid_orders": len(unpaid_orders),
-        "unpaid_amount": round(sum(o.total_amount for o in unpaid_orders), 2),
-        "total_revenue": round(total_revenue, 2),
-        "avg_bill": round(total_revenue / len(paid_orders), 2) if paid_orders else 0.0,
-        "cash_revenue": round(cash_revenue, 2),
-        "card_revenue": round(card_revenue, 2),
-        "upi_revenue": round(upi_revenue, 2),
+        "unpaid_amount": money(sum(money(o.total_amount) for o in unpaid_orders)),
+        "total_revenue": money(total_revenue),
+        "avg_bill": money(total_revenue / len(paid_orders)) if paid_orders else 0.0,
+        "cash_revenue": money(cash_revenue),
+        "opening_float": money(opening_float),
+        "expected_cash": money(money(opening_float) + money(cash_revenue)),
+        "card_revenue": money(card_revenue),
+        "upi_revenue": money(upi_revenue),
         "dine_in_orders": dine_in_orders,
         "takeaway_orders": takeaway_orders,
         "first_order_time": first_order_time,

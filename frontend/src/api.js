@@ -1,8 +1,74 @@
 import axios from "axios";
+import toast from "react-hot-toast";
 
 export const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 const api = axios.create({ baseURL: API_URL });
+const sessionApi = axios.create({ baseURL: API_URL });
+const refreshKey = "brewstock-refresh";
+let accessToken = "";
+let currentUser = null;
+let renewing = null;
+
+export const hasSavedSession = () => Boolean(sessionStorage.getItem(refreshKey));
+
+function saveSession(data) {
+  sessionStorage.setItem(refreshKey, data.refresh_token);
+  accessToken = data.token;
+  currentUser = data.user;
+  return currentUser;
+}
+
+export function endSession() {
+  accessToken = "";
+  currentUser = null;
+  renewing = null;
+  sessionStorage.removeItem(refreshKey);
+  clearApiCache();
+  window.dispatchEvent(new Event("auth:unauthorized"));
+}
+
+export function restoreSession() {
+  if (renewing) return renewing;
+  const stored = sessionStorage.getItem(refreshKey);
+  if (!stored) return Promise.resolve(null);
+  const started = session;
+  const request = sessionApi.post("/auth/refresh", { refresh_token: stored }).then(({ data }) => {
+    if (started !== session) throw new Error("Session changed");
+    return saveSession(data);
+  }).catch(error => {
+    if (started === session && error.response?.status === 401) endSession();
+    throw error;
+  }).finally(() => { if (renewing === request) renewing = null; });
+  renewing = request;
+  return request;
+}
+
+export async function loginAdmin(payload) {
+  const { data } = await sessionApi.post("/auth/login", payload);
+  clearApiCache();
+  return saveSession(data);
+}
+
+export async function logout() {
+  await api.post("/auth/logout");
+  endSession();
+}
+
+export function apiError(error, fallback = "The request failed. Please try again.") {
+  if (error?.response?.status === 429) {
+    const seconds = Number(error.response.headers["retry-after"]);
+    return seconds > 0
+      ? "Too many attempts, try again in " + Math.ceil(seconds) + " seconds."
+      : "Too many attempts. Try again shortly.";
+  }
+  if (!error?.response) return "Could not reach the BrewStock server. Try again.";
+  if (error.response.status >= 500) return "The BrewStock server is temporarily unavailable.";
+  const detail = error.response.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail[0]?.msg || fallback;
+  return fallback;
+}
 
 const GET_CACHE_TTL_MS = 15000;
 const _getCache = new Map();
@@ -70,25 +136,13 @@ function cachedGet(url, { params = {}, ttl = GET_CACHE_TTL_MS, ...config } = {})
   return req;
 }
 
-export function getCafeId() {
-  try {
-    const raw = localStorage.getItem("admin-user");
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.cafe_id) {
-        return Number(parsed.cafe_id);
-      }
-    }
-  } catch {
-    // ignore invalid localStorage data
-  }
-  return 1;
-}
+export const getCafeId = () => currentUser?.cafe_id ?? 1;
 
 api.interceptors.request.use((config) => {
   config.session = session;
   if (!config.skipAuth) {
-    const token = localStorage.getItem("admin-token");
+    const token = accessToken;
+    config.sentToken = token;
     if (token) {
       config.headers = config.headers || {};
       config.headers.Authorization = `Bearer ${token}`;
@@ -102,7 +156,7 @@ api.interceptors.response.use(
     if (response.config.session !== session) throw new Error("Session changed");
     const method = (response?.config?.method || "get").toLowerCase();
     const path = response.config.url.split("?")[0];
-    if (method !== "get" && !path.startsWith("/tables/") && path !== "/items/import/preview") {
+    if (method !== "get" && !path.startsWith("/tables/") && !path.endsWith("/quote") && path !== "/items/import/preview") {
       if (path === "/auth/login" || path === "/auth/register") {
         clearApiCache();
       } else {
@@ -143,15 +197,19 @@ api.interceptors.response.use(
     }
     return response;
   },
-  (error) => {
-    const status = error?.response?.status;
-    const url = error?.config?.url || "";
-    if (status === 401 && error.config?.session === session && !error.config.skipAuth && !url.includes("/auth/login")) {
-      clearApiCache();
-      localStorage.removeItem("admin-token");
-      window.dispatchEvent(new Event("auth:unauthorized"));
+  async error => {
+    const config = error.config;
+    if (error.response?.status === 429 && !config?.url?.endsWith("/quote")) {
+      toast.error(apiError(error), { id: "api-rate-limit" });
     }
-    return Promise.reject(error);
+    if (error.response?.status !== 401 || config?.session !== session || config.skipAuth) throw error;
+    if (config.retried || !hasSavedSession()) {
+      endSession();
+      throw error;
+    }
+    if (config.sentToken === accessToken) await restoreSession();
+    if (config.session !== session || !accessToken) throw error;
+    return api.request({ ...config, retried: true });
   }
 );
 
@@ -191,6 +249,8 @@ export const deleteSupplier = (id) =>
 // ── Reports ────────────────────────────────────────
 export const getDashboard = () =>
   cachedGet("/reports/dashboard", { params: { cafe_id: getCafeId() } });
+
+export const getInventoryBreakdown = () => cachedGet("/reports/inventory");
 
 export const exportCSV = async () => {
   try {
@@ -250,17 +310,21 @@ export const createPublicOrder = (data, cafeId = getCafeId()) =>
 export const updateOrderStatus = (id, status) =>
   api.patch(`/orders/${id}/status`, { status }).then(r => r.data);
 
-export const collectPayment = (id, payment_method) =>
-  api.patch(`/orders/${id}/payment`, { payment_method }).then(r => r.data);
+export const collectPayment = (id, payment_method, amount_tendered) =>
+  api.patch("/orders/" + id + "/payment", { payment_method, amount_tendered }).then(r => r.data);
 
 export const deleteOrder = (id) =>
   api.delete(`/orders/${id}`);
 
-export const createPaymentQR = (id) =>
-  api.post(`/orders/${id}/create-payment-qr`).then(r => r.data);
+export const quoteCash = (id, amount_tendered, signal) =>
+  api.post("/orders/" + id + "/payment/quote", { amount_tendered }, { signal }).then(r => r.data);
 
-export const checkPaymentStatus = (id) =>
-  api.get(`/orders/${id}/check-payment-status`).then(r => r.data);
+export const quoteOrder = (payload, cafeId, publicOrder, signal) =>
+  api.post("/orders/quote", { ...payload, cafe_id: cafeId ?? getCafeId() },
+    { skipAuth: publicOrder, signal }).then(r => r.data);
+
+export const publicMenu = cafeId => Promise.all(["categories", "items"].map(resource =>
+  api.get("/menu/" + resource, { params: { cafe_id: cafeId }, skipAuth: true }).then(r => r.data)));
 
 export const triggerCardTerminal = (id) =>
   api.post(`/orders/${id}/trigger-card-terminal`).then(r => r.data);
@@ -316,8 +380,18 @@ export const deleteTable = id =>
 export const getRevenueSummary = (period) =>
   cachedGet("/revenue/summary", { params: { cafe_id: getCafeId(), period } });
 
-export const getDailySettlement = (dateStr) =>
-  cachedGet("/revenue/daily-settlement", { params: { cafe_id: getCafeId(), date_str: dateStr }, ttl: 5000 });
+export const getDailySettlement = (openingFloat) =>
+  cachedGet("/revenue/daily-settlement", { params: { opening_float: openingFloat }, ttl: 5000 });
+
+export async function exportRevenueCSV(period) {
+  const { data } = await api.get("/revenue/export/csv", { params: { period }, responseType: "blob" });
+  const url = URL.createObjectURL(data);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "revenue.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export const previewImportInventory = (file, mapping = null) => {
   const formData = new FormData();
@@ -363,24 +437,18 @@ export const downloadSampleCSV = () => {
   window.URL.revokeObjectURL(url);
 };
 
-export const getAuthStatus = () =>
-  api.get("/auth/status", { skipAuth: true }).then(r => r.data);
+export const accountAction = (action, data) =>
+  sessionApi.post("/auth/" + action, data).then(r => r.data);
 
-export const registerUser = (data) =>
-  api.post("/auth/register", data, { skipAuth: true }).then(r => r.data);
-
-export const loginAdmin = (credentials) => {
-  const payload = typeof credentials === "string"
-    ? { password: credentials }
-    : credentials;
-  return api.post("/auth/login", payload).then(r => r.data);
-};
-
-export const verifyToken = (token) =>
-  api.get("/auth/verify-token", { params: { token } }).then(r => r.data);
-
-export const getMe = () =>
-  api.get("/auth/me").then(r => r.data);
+export const getWorkspace = () => api.get("/auth/workspace").then(r => r.data);
+export const getTeam = () => api.get("/team/").then(r => r.data);
+export const inviteStaff = data => api.post("/team/invite", data).then(r => r.data);
+export const saveTeamMember = (id, data) => api.patch("/team/" + id, data).then(r => r.data);
+export const getCharges = () => api.get("/charges/").then(r => r.data);
+export const saveCharge = (id, data) => (id
+  ? api.patch("/charges/" + id, data)
+  : api.post("/charges/", data)).then(r => r.data);
+export const deleteCharge = id => api.delete("/charges/" + id);
 
 export const getSettings = () =>
   cachedGet("/auth/settings", { params: { cafe_id: getCafeId() }, ttl: 30000 });

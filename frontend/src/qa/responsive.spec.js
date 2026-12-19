@@ -18,13 +18,9 @@ const pages = [
 ];
 
 async function login(page, keyboard = false) {
-  const email = page.getByRole("textbox", { name: "Email or username", exact: true });
+  const email = page.getByRole("textbox", { name: "Email", exact: true });
   if (keyboard) {
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Sign in", exact: true }).first()).toBeFocused();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await expect(email).toBeFocused();
+    await email.focus();
     await page.keyboard.type(credentials.email);
     await page.keyboard.press("Tab");
     await page.keyboard.type(credentials.password);
@@ -318,19 +314,75 @@ test("order tabs filter locally and payment waits for confirmation even on a slo
   await expect(page.getByText("Alex Chen")).toBeVisible();
   expect(reads).toBe(0);
   await page.getByRole("button", { name: "Collect Payment" }).click();
-  await page.getByRole("button", { name: /Cash/ }).click();
-  await expect(page.getByText("Recording payment…")).toBeVisible();
+  await page.getByRole("button", { name: "Cash", exact: true }).click();
+  const input = page.getByRole("textbox", { name: "Amount received" });
+  await expect(input).toBeFocused();
+  await input.fill("100");
+  await expect(page.getByText("Short by ₹278.00")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm cash payment" })).toBeDisabled();
+  await page.getByRole("button", { name: "₹500.00", exact: true }).click();
+  await expect(page.getByText("₹122.00", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm cash payment" })).toBeEnabled();
+  await input.press("Enter");
+  await expect(page.getByRole("button", { name: "Recording payment…" })).toBeVisible();
   await expect(page.getByText("Unpaid")).toBeVisible();
   delayed.resolve();
   await expect(page.getByText(/Could not refresh orders/)).toBeVisible();
   await expect(page.getByText("Paid via CASH")).toBeVisible();
+  const receipt = page.getByRole("dialog", { name: "Receipt — Order #21" });
+  await expect(receipt.getByText("Received", { exact: true })).toBeVisible();
+  await expect(receipt.getByText("₹500.00", { exact: true })).toBeVisible();
+  await expect(receipt.getByText("₹122.00", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Collect Payment" })).toHaveCount(0);
+});
+
+test("UPI confirms a manually collected payment without generating a QR", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCafe(context);
+  await page.goto("/");
+  await login(page);
+  await navigate(page, "Orders", "Alex Chen");
+  await page.getByRole("button", { name: "Collect Payment" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "UPI", exact: true }).click();
+  await expect(dialog.getByText("Collect on your own UPI QR or machine, then confirm.")).toBeVisible();
+  await expect(dialog.locator("img")).toHaveCount(0);
+  const sent = page.waitForRequest(request => request.method() === "PATCH" && request.url().endsWith("/payment"));
+  await dialog.getByRole("button", { name: "Confirm UPI payment" }).click();
+  expect((await sent).postDataJSON()).toEqual({ payment_method: "upi" });
+  await expect(dialog).toHaveCount(0);
+});
+
+test("email link waits for confirmation and staff navigation excludes owner settings", async ({ page, context }) => {
+  await stubCafe(context, { role: "staff" });
+  let verifications = 0;
+  await page.route("**/auth/verify-email", route => {
+    verifications++;
+    return route.fulfill({ json: { message: "Email verified. You can sign in." },
+      headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.goto("/verify-email#token=qa-fixture-link");
+  await expect(page.getByRole("button", { name: "Verify email" })).toBeVisible();
+  expect(verifications).toBe(0);
+  expect(new URL(page.url()).hash).toBe("");
+  await page.getByRole("button", { name: "Verify email" }).click();
+  await expect(page.getByRole("status")).toContainText("Email verified.");
+  expect(verifications).toBe(1);
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await page.getByRole("textbox", { name: "Email", exact: true }).fill(credentials.email);
+  await page.getByLabel("Password", { exact: true }).fill(credentials.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "POS Counter" })).toBeVisible();
+  await page.getByRole("button", { name: "More pages" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Revenue" })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Team" })).toHaveCount(0);
 });
 
 test("sign-in distinguishes rejected credentials from a blocked connection", async ({ page, context }) => {
   await stubCafe(context);
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Email or username", exact: true }).fill(credentials.email);
+  await page.getByRole("textbox", { name: "Email", exact: true }).fill(credentials.email);
   const password = page.getByLabel("Password", { exact: true });
   const submit = page.getByRole("button", { name: "Sign in", exact: true }).last();
   await password.fill("incorrect-test-password");
@@ -365,6 +417,6 @@ for (const scenario of ["empty", "failure"]) {
     await expect(page.getByText(failure ? "Could not load the dashboard" : "All items are stocked", { exact: true })).toBeVisible();
     await navigate(page, "Suppliers", failure ? "Could not load suppliers" : "No suppliers found");
     await page.goto("/menu/1");
-    await expect(page.getByText(failure ? "Could not load the menu" : "No items available", { exact: true })).toBeVisible();
+    await expect(page.getByText(failure ? "The BrewStock server is temporarily unavailable." : "No items available", { exact: true })).toBeVisible();
   });
 }

@@ -3,11 +3,13 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from typing import Optional
 from database import get_db
-from security import require_owner, get_owner_cafe_id
+from security import require_account, require_owner, get_owner_cafe_id
 import models, schemas
 import csv
 import io
 from datetime import datetime
+from decimal import Decimal
+from billing import money, inventory_value
 
 router = APIRouter(prefix="/items", tags=["Items"])
 
@@ -16,6 +18,7 @@ def enrich_item(item: models.Item) -> schemas.ItemOut:
     """Add computed fields like is_low_stock."""
     data = schemas.ItemOut.model_validate(item)
     data.is_low_stock = item.stock <= item.min_stock
+    data.inventory_value = float(inventory_value(item))
     return data
 
 
@@ -25,7 +28,7 @@ def get_all_items(
     category_id: Optional[int] = None,
     low_stock_only: bool = False,
     db: Session = Depends(get_db),
-    owner: dict = Depends(require_owner),
+    owner: dict = Depends(require_account),
 ):
     cafe_id = get_owner_cafe_id(owner)
     query = (
@@ -46,7 +49,7 @@ def get_all_items(
 
 
 @router.get("/{item_id}", response_model=schemas.ItemOut)
-def get_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+def get_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(require_account)):
     cafe_id = get_owner_cafe_id(owner)
     item = (
         db.query(models.Item)
@@ -62,6 +65,7 @@ def get_item(item_id: int, db: Session = Depends(get_db), owner: dict = Depends(
 @router.post("/", response_model=schemas.ItemOut, status_code=201)
 def create_item(payload: schemas.ItemCreate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
     data = payload.model_dump()
+    data["unit_price"] = float(money(payload.unit_price))
     data["cafe_id"] = get_owner_cafe_id(owner)
     item = models.Item(**data)
     db.add(item)
@@ -83,7 +87,7 @@ def update_item(item_id: int, payload: schemas.ItemUpdate, db: Session = Depends
         raise HTTPException(status_code=404, detail="Item not found")
 
     for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(item, field, value)
+        setattr(item, field, float(money(value)) if field == "unit_price" and value is not None else value)
 
     db.commit()
     db.refresh(item)
@@ -675,7 +679,7 @@ def _build_parsed_rows(
         elif raw_total_price.lower() not in empty_markers:
             total_price_val = parse_float(raw_total_price, 0.0)
             if stock_val > 0:
-                unit_price_val = round(total_price_val / stock_val, 4)
+                unit_price_val = float(money(Decimal(str(total_price_val)) / Decimal(str(stock_val))))
                 price_source = "calculated"
             else:
                 unit_price_val = 0.0
@@ -705,7 +709,7 @@ def _build_parsed_rows(
             "stock": stock_val,
             "min_stock": min_stock_val,
             "min_stock_defaulted": min_stock_defaulted,
-            "unit_price": unit_price_val,
+            "unit_price": float(money(unit_price_val)),
             "price_source": price_source,
             "supplier": supplier_name,
             "expiry_date": expiry_date_val,

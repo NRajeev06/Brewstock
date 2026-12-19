@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import Optional
 from database import get_db
-from security import require_owner, get_owner_cafe_id
+from security import require_account, get_owner_cafe_id
 import models, schemas
 
 router = APIRouter(prefix="/stock", tags=["Stock Log"])
@@ -17,7 +17,7 @@ def get_stock_logs(
     log_type: Optional[str] = None,
     limit: int = 50,
     db: Session = Depends(get_db),
-    owner: dict = Depends(require_owner),
+    owner: dict = Depends(require_account),
 ):
     cafe_id = get_owner_cafe_id(owner)
     query = (
@@ -35,12 +35,12 @@ def get_stock_logs(
 
 
 @router.post("/", response_model=schemas.StockLogOut, status_code=201)
-def log_stock_change(payload: schemas.StockLogCreate, db: Session = Depends(get_db), owner: dict = Depends(require_owner)):
+def log_stock_change(payload: schemas.StockLogCreate, db: Session = Depends(get_db), owner: dict = Depends(require_account)):
     if payload.type not in VALID_TYPES:
         raise HTTPException(status_code=400, detail=f"type must be one of {VALID_TYPES}")
 
     cafe_id = get_owner_cafe_id(owner)
-    item = db.query(models.Item).filter(models.Item.id == payload.item_id, models.Item.cafe_id == cafe_id).first()
+    item = db.query(models.Item).filter(models.Item.id == payload.item_id, models.Item.cafe_id == cafe_id).with_for_update().first()
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
 
@@ -67,7 +67,7 @@ def log_stock_change(payload: schemas.StockLogCreate, db: Session = Depends(get_
     # Save log entry
     log = models.StockLog(
         item_id=payload.item_id,
-        user_id=payload.user_id,
+        user_id=owner["user_id"],
         type=payload.type,
         quantity=delta,
         note=payload.note

@@ -2,7 +2,7 @@ const email = "owner@example.test";
 const password = "brewstock-qa";
 export const credentials = { email, password };
 const user = { id: 1, name: "Sam Rivera", email, role: "owner", cafe_id: 1 };
-const session = { authenticated: true, token: "local-qa-session", user };
+const session = { authenticated: true, token: "local-qa-session", refresh_token: "local-qa-refresh", user };
 const createdAt = "2026-12-15T09:15:00Z";
 const supplier = { id: 1, name: "Hilltop Coffee Cooperative", contact: "+91 98765 43210", email: "orders@example.test", notes: "Delivers every Tuesday" };
 const categories = [{ id: 1, name: "Coffee", icon: "☕" }, { id: 2, name: "Bakery", icon: "🍰" }];
@@ -31,7 +31,7 @@ const revenue = {
   completed_orders: [{ ...orders[2], table_number: "N/A", items: [{ name: "Almond croissant", quantity: 1, unit_price: 160, subtotal: 160 }] }],
 };
 
-export async function stubCafe(context, { layout = "top", scenario = "populated" } = {}) {
+export async function stubCafe(context, { layout = "top", scenario = "populated", role = "owner" } = {}) {
   const empty = scenario === "empty";
   const list = rows => empty ? [] : rows;
   const settings = { name: "BrewStock Café", currency_symbol: "₹", theme: "dark", nav_layout: layout };
@@ -52,13 +52,33 @@ export async function stubCafe(context, { layout = "top", scenario = "populated"
     if (method === "OPTIONS") return respond(null);
     if (path === "/auth/login") {
       const submitted = request.postDataJSON();
-      return submitted.email === email && submitted.password === password ? respond(session) : respond({ detail: "Invalid credentials" }, 401);
+      return submitted.email === email && submitted.password === password ? respond({ ...session, user: { ...user, role } }) : respond({ detail: "Invalid credentials" }, 401);
     }
-    if (path === "/auth/status") return respond({ has_users: true });
-    if (path === "/auth/verify-token") return respond(session);
-    if (path === "/auth/settings") return respond(settings);
+    if (path === "/auth/refresh" || path === "/auth/verify-token") return respond({ ...session, user: { ...user, role } });
+    if (path === "/auth/settings" || path === "/auth/workspace") return respond(settings);
+    if (path === "/charges") return respond([]);
+    if (path === "/team") return respond([{ ...user, is_active: true, verified: true }]);
     if (path === "/orders" && method === "POST") return respond({ id: 22 }, 201);
-    if (/^\/orders\/\d+\/payment$/.test(path)) return respond({ ...orders[0], payment_status: "paid", payment_method: "cash" });
+    if (path === "/orders/quote") {
+      const lines = request.postDataJSON().items.map(line => ({
+        menu_item_id: line.menu_item_id, subtotal: menu.find(item => item.id === line.menu_item_id).price * line.quantity,
+      }));
+      const subtotal = lines.reduce((sum, line) => sum + line.subtotal, 0);
+      return respond({ subtotal, total_amount: subtotal, charges: [], lines });
+    }
+    if (/^\/orders\/\d+\/payment\/quote$/.test(path)) {
+      const due = orders[0].total_amount;
+      const entered = request.postDataJSON().amount_tendered;
+      const amount = entered == null ? null : Number(entered);
+      return respond({ amount_due: due, amount_tendered: amount, short_by: amount == null ? 0 : Math.max(0, due - amount),
+        change_returned: amount == null ? 0 : Math.max(0, amount - due), can_confirm: amount != null && amount >= due,
+        suggestions: [50, 100, 200, 380, 400, 500] });
+    }
+    if (/^\/orders\/\d+\/payment$/.test(path)) {
+      const body = request.postDataJSON();
+      return respond({ ...orders[0], payment_status: "paid", payment_method: body.payment_method,
+        amount_tendered: body.amount_tendered, change_returned: body.amount_tendered - orders[0].total_amount });
+    }
     if (scenario === "failure" && method === "GET") return respond({ detail: "Fixture unavailable" }, 503);
     if (path === "/reports/dashboard") return respond({
       total_items: empty ? 0 : inventory.length,
@@ -68,6 +88,8 @@ export async function stubCafe(context, { layout = "top", scenario = "populated"
       low_stock_items: list([inventory[0]]),
     });
     if (path === "/items") return respond(list(inventory));
+    if (path === "/reports/inventory") return respond({ categories: list([{ name: "Beverages", count: 2, value: 3940 }]),
+      top_items: list([{ name: "Arabica coffee beans", value: 1700 }]) });
     if (path === "/stock") return respond(list([{ id: 1, item_id: 1, type: "used", quantity: -1.5, note: "Morning service", logged_at: createdAt }]));
     if (path === "/suppliers") return respond(list([supplier]));
     if (path === "/menu/items") return respond(list(menu));
