@@ -420,3 +420,52 @@ for (const scenario of ["empty", "failure"]) {
     await expect(page.getByText(failure ? "The BrewStock server is temporarily unavailable." : "No items available", { exact: true })).toBeVisible();
   });
 }
+
+test("Settings reuses confirmed edits and Account fits on a phone", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCafe(context);
+  let settingsReads = 0;
+  let chargeReads = 0;
+  let cafeName = "BrewStock Café";
+  await page.route("**/auth/settings?*", async route => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fallback();
+    if (request.method() === "GET") settingsReads++;
+    else cafeName = request.postDataJSON().name;
+    await route.fulfill({ json: { name: cafeName, currency_symbol: "₹", theme: "dark", nav_layout: "top" } });
+  });
+  await page.route("**/charges/", async route => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fallback();
+    if (request.method() === "GET") {
+      chargeReads++;
+      return route.fulfill({ json: [] });
+    }
+    await route.fulfill({ status: 201, json: { id: 7, ...request.postDataJSON() } });
+  });
+
+  await page.goto("/");
+  await login(page);
+  await navigate(page, "Settings", "No charges configured");
+  await page.getByLabel("Café Name").fill("Test Café");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+
+  await page.getByRole("button", { name: "GST template" }).click();
+  await page.getByLabel("Value", { exact: true }).fill("5");
+  await page.getByRole("button", { name: "Save charge" }).click();
+  await expect(page.getByRole("list", { name: "Configured charges" })).toContainText("GST");
+
+  await navigate(page, "Account", credentials.email);
+  await overflow(page, "Account");
+  await expect(page.getByRole("heading", { name: "Change password" })).toBeVisible();
+  await page.getByLabel("New password", { exact: true }).fill("test-owner-password");
+  await page.getByLabel("Show passwords").check();
+  await expect(page.getByLabel("New password", { exact: true })).toHaveAttribute("type", "text");
+
+  await navigate(page, "Settings", "Café Name");
+  await expect(page.getByLabel("Café Name")).toHaveValue("Test Café");
+  await expect(page.getByRole("list", { name: "Configured charges" })).toContainText("GST");
+  expect(settingsReads).toBe(1);
+  expect(chargeReads).toBe(1);
+});

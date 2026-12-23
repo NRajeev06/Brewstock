@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Coffee, Eye, EyeOff } from "lucide-react";
-import { Button, Field, IconButton, Input, Panel, Skeleton } from "../components/UI";
+import { Coffee, Eye, EyeOff, LockKeyhole, UserPlus, UserRound, Users } from "lucide-react";
+import { Badge, Button, EmptyState, Field, IconButton, Input, Panel, Select, Skeleton } from "../components/UI";
 import { accountAction, apiError, changePassword, endSession, getTeam, inviteStaff, loginAdmin, saveTeamMember } from "../api";
+
+import useCafeQuery from "../useCafeQuery";
 
 const routeNames = {
   "/verify-email": ["Verify email", "verify-email"],
@@ -68,11 +70,13 @@ export function AuthScreen({ onLogin, initialMessage }) {
   }
 
   return <div className="auth-screen"><Panel className="auth-panel">
-    <Coffee aria-hidden="true" />
-    <h1>BrewStock</h1>
-    <p>{action === "login" ? "Sign in to the café workspace" : title}</p>
-    {(message ?? initialMessage) && <p role={error ? "alert" : "status"}>{message ?? initialMessage}</p>}
-    {tokenFlow && !linkToken && <p role="alert">Open the link from your BrewStock email.</p>}
+    <header className="auth-heading">
+      <Coffee aria-hidden="true" />
+      <h1>BrewStock</h1>
+      <p>{action === "login" ? "Sign in to the café workspace" : title}</p>
+    </header>
+    {(message ?? initialMessage) && <p className={error ? "workspace-feedback" : "workspace-muted"} role={error ? "alert" : "status"}>{message ?? initialMessage}</p>}
+    {tokenFlow && !linkToken && <p className="workspace-feedback" role="alert">Open the link from your BrewStock email.</p>}
     {!done && (!tokenFlow || linkToken) && <form key={mode} onSubmit={submit}>
       {emailFlow && <Field label="Email"><Input name="email" type="email" autoComplete="email" maxLength={254} required /></Field>}
       {(action === "login" || newPassword) && <div className="password-control">
@@ -95,11 +99,14 @@ export function AuthScreen({ onLogin, initialMessage }) {
   </Panel></div>;
 }
 
+
 export function Account({ user }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
     const body = Object.fromEntries(new FormData(event.currentTarget));
     if (body.new_password !== body.confirm) return setError("Passwords do not match.");
     setBusy(true);
@@ -114,71 +121,104 @@ export function Account({ user }) {
       setBusy(false);
     }
   }
-  return <div className="page-pad page-scroll"><Panel>
-    <h2>Change password</h2>
-    <p>{user.email}</p>
-    <form className="account-form" onSubmit={submit}>
-      <Field label="Current password"><Input name="old_password" type="password" autoComplete="current-password" required /></Field>
-      <Field label="New password"><Input name="new_password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></Field>
-      <Field label="Confirm password"><Input name="confirm" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></Field>
-      {error && <p role="alert">{error}</p>}
-      <Button type="submit" variant="primary" disabled={busy}>{busy ? "Updating…" : "Change password"}</Button>
-    </form>
-  </Panel></div>;
+  const passwordType = showPasswords ? "text" : "password";
+  return <div className="page-pad page-scroll"><div className="workspace-settings">
+    <div className="workspace-settings-columns">
+      <Panel className="workspace-panel workspace-section">
+        <div className="workspace-profile">
+          <span className="workspace-avatar"><UserRound size={20} aria-hidden="true" /></span>
+          <div>
+            <div className="workspace-row-heading"><strong>{user.name}</strong><Badge>{user.role === "owner" ? "Owner" : "Staff"}</Badge></div>
+            <p className="workspace-muted">{user.email}</p>
+          </div>
+        </div>
+      </Panel>
+      <Panel className="workspace-panel workspace-section">
+        <h2><LockKeyhole aria-hidden="true" /> Change password</h2>
+        <p className="workspace-muted">Use at least 10 characters. You’ll sign in again after changing your password.</p>
+        <form className="workspace-security" onSubmit={submit}>
+          <Field label="Current password"><Input name="old_password" type={passwordType} autoComplete="current-password" required /></Field>
+          <Field label="New password"><Input name="new_password" type={passwordType} autoComplete="new-password" minLength={10} maxLength={128} required /></Field>
+          <Field label="Confirm password"><Input name="confirm" type={passwordType} autoComplete="new-password" minLength={10} maxLength={128} required /></Field>
+          <label className="workspace-check"><input type="checkbox" checked={showPasswords} onChange={event => setShowPasswords(event.target.checked)} /> Show passwords</label>
+          {error && <p className="workspace-feedback" role="alert">{error}</p>}
+          <div className="workspace-actions"><Button type="submit" variant="primary" disabled={busy}>{busy ? "Updating…" : "Change password"}</Button></div>
+        </form>
+      </Panel>
+    </div>
+  </div></div>;
 }
 
 export function Team() {
-  const [team, setTeam] = useState(null);
+  const query = useCafeQuery("/team/", getTeam, { includeCafeParam: false });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  function load() {
-    return getTeam().then(setTeam).catch(failure => setError(apiError(failure)));
-  }
-  useEffect(() => { load(); }, []);
+  const [busy, setBusy] = useState("");
 
-  async function run(action, noticeOnSuccess) {
-    setBusy(true);
+  async function run(key, action, noticeOnSuccess) {
+    if (busy) return false;
+    setBusy(key);
     setError("");
     setNotice("");
     try {
       const result = await action();
       setNotice(result?.message || noticeOnSuccess);
-      await load();
       return true;
     } catch (failure) {
       setError(apiError(failure));
       return false;
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
-  return <div className="page-pad page-scroll">
-    {error && <p role="alert">{error}</p>}
+
+  return <div className="page-pad page-scroll"><div className="workspace-settings">
+    {error && <p className="workspace-feedback" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <Panel><h2>Invite staff</h2>
-      <form className="account-form" onSubmit={async event => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        if (await run(() => inviteStaff(Object.fromEntries(new FormData(form))), "Invitation queued.")) form.reset();
-      }}>
-        <Field label="Name"><Input name="name" maxLength={100} required /></Field>
-        <Field label="Email"><Input name="email" type="email" maxLength={254} required /></Field>
-        <Button type="submit" variant="primary" disabled={busy}>Send invite</Button>
-      </form>
-    </Panel>
-    {team === null ? (error ? <Button onClick={load}>Retry</Button> : <Skeleton />) : team.map(member =>
-      <Panel className="team-member" key={member.id}>
-        <div><strong>{member.name}</strong><p>{member.email}</p><p>{!member.is_active ? "Inactive" : member.verified ? "Verified" : "Awaiting verification"}</p></div>
-        <Field label={"Role for " + member.name}>
-          <select value={member.role} disabled={busy || !member.verified || !member.is_active}
-            onChange={event => run(() => saveTeamMember(member.id, { role: event.target.value }), "Role saved.")}>
-            <option value="staff">Staff</option><option value="owner">Owner</option>
-          </select>
-        </Field>
-        <Button disabled={busy} onClick={() => run(() => saveTeamMember(member.id, { is_active: !member.is_active }), "Account updated.")}>
-          {member.is_active ? "Deactivate" : "Reactivate"}
-        </Button>
-      </Panel>)}
-  </div>;
+    <div className="workspace-settings-columns">
+      <Panel className="workspace-panel">
+        <div className="workspace-section"><h2><Users aria-hidden="true" /> Members</h2></div>
+        {query.error ? <EmptyState title="Could not load team members" error><Button onClick={query.refresh}>Retry</Button></EmptyState>
+          : query.loading ? <Skeleton label="Loading team members" rows={2} />
+          : query.data.length === 0 ? <EmptyState title="No team members yet" />
+          : <ul className="workspace-list" aria-label="Team members">{query.data.map(member =>
+            <li className="workspace-row" key={member.id}>
+              <div>
+                <strong>{member.name}</strong>
+                <p className="workspace-muted">{member.email}</p>
+                <Badge tone={!member.is_active ? "neutral" : member.verified ? "positive" : "warning"}>
+                  {!member.is_active ? "Inactive" : member.verified ? "Verified" : "Awaiting verification"}
+                </Badge>
+              </div>
+              <div className="workspace-actions">
+                <Field label={"Role for " + member.name}>
+                  <Select value={member.role} disabled={Boolean(busy) || !member.verified || !member.is_active}
+                    onChange={event => run(member.id, () => saveTeamMember(member.id, { role: event.target.value }), "Role saved.")}>
+                    <option value="staff">Staff</option><option value="owner">Owner</option>
+                  </Select>
+                </Field>
+                <Button disabled={Boolean(busy)} onClick={() => run(member.id,
+                  () => saveTeamMember(member.id, { is_active: !member.is_active }), "Account updated.")}>
+                  {busy === member.id ? "Updating…" : member.is_active ? "Deactivate" : "Reactivate"}
+                </Button>
+              </div>
+            </li>)}</ul>}
+      </Panel>
+      <Panel className="workspace-panel workspace-section">
+        <h2><UserPlus aria-hidden="true" /> Invite staff</h2>
+        <form className="workspace-security" onSubmit={async event => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          if (await run("invite", () => inviteStaff(Object.fromEntries(new FormData(form))), "Invitation queued.")) {
+            form.reset();
+            query.refresh();
+          }
+        }}>
+          <Field label="Name"><Input name="name" maxLength={100} required /></Field>
+          <Field label="Email"><Input name="email" type="email" maxLength={254} required /></Field>
+          <div className="workspace-actions"><Button type="submit" variant="primary" disabled={Boolean(busy) || query.loading}>{busy === "invite" ? "Sending…" : "Send invite"}</Button></div>
+        </form>
+      </Panel>
+    </div>
+  </div></div>;
 }

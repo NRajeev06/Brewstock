@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { cafeSnapshot, getCafeId, subscribeToCache } from "./api";
 
-// Only unfiltered café reads use this hook. The API layer shares in-flight
+// Unfiltered reads share their cached data across pages. The API layer shares in-flight
 // requests with the navigation badges and other pages.
-export default function useCafeQuery(path, read, { interval = 0, manual = false, reload = read } = {}) {
+export default function useCafeQuery(path, read, { interval = 0, manual = false, reload = read, includeCafeParam = true } = {}) {
   const cafeId = getCafeId();
-  const data = useSyncExternalStore(subscribeToCache, () => cafeSnapshot(path));
+  const data = useSyncExternalStore(subscribeToCache, () => cafeSnapshot(path, includeCafeParam ? undefined : {}));
   const [status, setStatus] = useState("idle");
   const load = useCallback(request => request().then(
     () => setStatus("idle"),

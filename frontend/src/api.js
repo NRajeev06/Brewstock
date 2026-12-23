@@ -86,8 +86,8 @@ function publish(key, entry) {
   listeners.forEach(listener => listener());
 }
 
-export function cafeSnapshot(path) {
-  return _getCache.get(_cacheKey(path, { cafe_id: getCafeId() }))?.data;
+export function cafeSnapshot(path, params = { cafe_id: getCafeId() }) {
+  return _getCache.get(_cacheKey(path, params))?.data;
 }
 
 export function clearApiCache() {
@@ -157,13 +157,14 @@ api.interceptors.response.use(
     const method = (response?.config?.method || "get").toLowerCase();
     const path = response.config.url.split("?")[0];
     if (method !== "get" && !path.startsWith("/tables/") && !path.endsWith("/quote") && path !== "/items/import/preview") {
+      let affected;
       if (path === "/auth/login" || path === "/auth/register") {
         clearApiCache();
       } else {
         // Invalidate only affected lists. A menu edit, for example, leaves
         // the floor plan and inventory counts usable.
         const resource = path.split("/")[1];
-        const affected = {
+        affected = {
           menu: ["menu", "orders", "reports"],
           orders: ["orders", "tables", "items", "stock", "reports", "revenue", "customers"],
           items: ["items", "reports", "stock", "menu"],
@@ -171,6 +172,8 @@ api.interceptors.response.use(
           suppliers: ["suppliers", "items", "reports"],
           customers: ["customers", "orders"],
           auth: ["auth"],
+          team: ["team"],
+          charges: ["charges"],
         }[resource];
         for (const key of new Set([..._getCache.keys(), ..._inFlightGets.keys()])) {
           if (affected && !affected.includes(key.split("/")[1])) continue;
@@ -193,7 +196,7 @@ api.interceptors.response.use(
           }
         }
       }
-      window.dispatchEvent(new Event("brewstock:data-changed"));
+      window.dispatchEvent(new CustomEvent("brewstock:data-changed", { detail: affected }));
     }
     return response;
   },
@@ -441,20 +444,43 @@ export const accountAction = (action, data) =>
   sessionApi.post("/auth/" + action, data).then(r => r.data);
 
 export const getWorkspace = () => api.get("/auth/workspace").then(r => r.data);
-export const getTeam = () => api.get("/team/").then(r => r.data);
+function updateCachedList(path, id, row) {
+  const key = _cacheKey(path);
+  const entry = _getCache.get(key);
+  if (!entry) return;
+  const items = entry.data.filter(item => item.id !== id);
+  if (row) items.push(row);
+  publish(key, { ts: Date.now(), data: items.sort((a, b) => a.id - b.id) });
+}
+
+export const getTeam = () => cachedGet("/team/");
 export const inviteStaff = data => api.post("/team/invite", data).then(r => r.data);
-export const saveTeamMember = (id, data) => api.patch("/team/" + id, data).then(r => r.data);
-export const getCharges = () => api.get("/charges/").then(r => r.data);
-export const saveCharge = (id, data) => (id
-  ? api.patch("/charges/" + id, data)
-  : api.post("/charges/", data)).then(r => r.data);
-export const deleteCharge = id => api.delete("/charges/" + id);
+export async function saveTeamMember(id, data) {
+  const { data: row } = await api.patch("/team/" + id, data);
+  updateCachedList("/team/", id, row);
+  return row;
+}
+
+export const getCharges = () => cachedGet("/charges/");
+export async function saveCharge(id, data) {
+  const { data: row } = await (id ? api.patch("/charges/" + id, data) : api.post("/charges/", data));
+  updateCachedList("/charges/", row.id, row);
+  return row;
+}
+export async function deleteCharge(id) {
+  await api.delete("/charges/" + id);
+  updateCachedList("/charges/", id);
+}
 
 export const getSettings = () =>
   cachedGet("/auth/settings", { params: { cafe_id: getCafeId() }, ttl: 30000 });
 
-export const updateSettings = (data) =>
-  api.patch("/auth/settings", data, { params: { cafe_id: getCafeId() } }).then(r => r.data);
+export async function updateSettings(data) {
+  const params = { cafe_id: getCafeId() };
+  const { data: settings } = await api.patch("/auth/settings", data, { params });
+  publish(_cacheKey("/auth/settings", params), { ts: Date.now(), data: settings });
+  return settings;
+}
 
 export const changePassword = (oldPassword, newPassword) =>
   api.post("/auth/change-password", { old_password: oldPassword, new_password: newPassword }, { params: { cafe_id: getCafeId() } }).then(r => r.data);
