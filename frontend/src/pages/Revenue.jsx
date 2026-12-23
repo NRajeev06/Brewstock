@@ -21,6 +21,7 @@ const COLORS = ["#94A3B8", "#3B82F6", "#10B981", "#8B5CF6", "#EF4444", "#F59E0B"
 const PAYMENT_COLORS = { cash: "#10B981", card: "#3B82F6", upi: "#8B5CF6" };
 const PAYMENT_ICONS = { cash: <Banknote aria-hidden="true" />, card: <UICreditCard aria-hidden="true" />, upi: <Smartphone aria-hidden="true" /> };
 
+const tooltipTextStyle = { color: "var(--text-primary)" };
 const tooltipStyle = {
   background: "var(--bg-card)", border: "1px solid var(--border-color)",
   borderRadius: 8, color: "var(--text-primary)", fontSize: 12
@@ -151,7 +152,7 @@ export default function Revenue({ settings }) {
                       <YAxis tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                       <Tooltip
                         formatter={(v) => [`${currencySymbol}${v.toFixed(0)}`, "Revenue"]}
-                        contentStyle={tooltipStyle}
+                        contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipTextStyle}
                       />
                       <Bar isAnimationActive={false} dataKey="revenue" radius={[6, 6, 0, 0]}>
                         {chartData.map((_, i) => (
@@ -191,7 +192,7 @@ export default function Revenue({ settings }) {
                             <Cell key={i} fill={entry.color} />
                           ))}
                         </Pie>
-                        <Tooltip formatter={(v) => `${currencySymbol}${v.toFixed(0)}`} contentStyle={tooltipStyle} />
+                        <Tooltip formatter={(v) => `${currencySymbol}${v.toFixed(0)}`} contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipTextStyle} />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
@@ -233,7 +234,7 @@ export default function Revenue({ settings }) {
                     <BarChart data={data.top_items} layout="vertical" margin={{ left: 10 }}>
                       <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} />
                       <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: "var(--text-secondary)" }} width={100} />
-                      <Tooltip formatter={(v) => [`${currencySymbol}${v.toFixed(0)}`, "Revenue"]} contentStyle={tooltipStyle} />
+                      <Tooltip formatter={(v) => [`${currencySymbol}${v.toFixed(0)}`, "Revenue"]} contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipTextStyle} />
                       <Bar isAnimationActive={false} dataKey="revenue" radius={[0, 6, 6, 0]}>
                         {data.top_items.map((_, i) => (
                           <Cell key={i} fill={COLORS[i % COLORS.length]} />

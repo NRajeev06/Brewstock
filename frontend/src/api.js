@@ -50,6 +50,14 @@ export async function loginAdmin(payload) {
   return saveSession(data);
 }
 
+export const getGoogleSignInConfig = () => sessionApi.get("/auth/google/config").then(response => response.data);
+
+export async function finishGoogleSignIn(payload) {
+  const { data } = await sessionApi.post("/auth/google/sign-in", payload);
+  clearApiCache();
+  return saveSession(data);
+}
+
 export async function logout() {
   await api.post("/auth/logout");
   endSession();

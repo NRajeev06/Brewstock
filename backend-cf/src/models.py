@@ -51,6 +51,13 @@ class User(Base):
     stock_logs = relationship("StockLog", back_populates="user")
 
 
+class GoogleAccount(Base):
+    __tablename__ = "google_accounts"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    subject = Column(String(255), nullable=False, unique=True)
+
+
 class Category(Base):
     __tablename__ = "categories"
 

@@ -379,6 +379,43 @@ test("email link waits for confirmation and staff navigation excludes owner sett
   await expect(page.getByRole("dialog").getByRole("button", { name: "Team" })).toHaveCount(0);
 });
 
+test("Google sign-in checks state and exchanges the code with a PKCE verifier", async ({ page, context }) => {
+  await stubCafe(context);
+  const redirect = "http://127.0.0.1:4173/google-sign-in";
+  const fixture = { headers: { "access-control-allow-origin": "*" } };
+  await page.route("**/auth/google/config", route => route.fulfill({
+    ...fixture, json: { enabled: true, redirect_uri: redirect, client_id: "synthetic-client.apps.googleusercontent.com" },
+  }));
+  let exchanges = 0;
+  let challenge;
+  await page.route("https://accounts.google.com/o/oauth2/v2/auth?*", route => {
+    const request = new URL(route.request().url());
+    expect(request.searchParams.get("redirect_uri")).toBe(redirect);
+    expect(request.searchParams.get("code_challenge_method")).toBe("S256");
+    challenge = request.searchParams.get("code_challenge");
+    return route.fulfill({ status: 302, headers: {
+      location: redirect + "?code=synthetic-code&state=" + request.searchParams.get("state"),
+    } });
+  });
+  await page.route("**/auth/google/sign-in", async route => {
+    exchanges++;
+    const body = route.request().postDataJSON();
+    expect(body.code).toBe("synthetic-code");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.verifier));
+    expect(Buffer.from(digest).toString("base64url")).toBe(challenge);
+    return route.fulfill({ ...fixture, json: { token: "test-token", refresh_token: "test-refresh",
+      user: { id: 1, role: "owner", name: "Test owner", cafe_id: 1 } } });
+  });
+  await page.goto(redirect + "?code=forged&state=wrong");
+  await expect(page.getByRole("alert")).toContainText("expired or was cancelled");
+  expect(exchanges).toBe(0);
+  await page.getByRole("link", { name: "Back to sign in" }).click();
+  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await page.getByRole("button", { name: "Finish sign-in" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  expect(exchanges).toBe(1);
+});
+
 test("sign-in distinguishes rejected credentials from a blocked connection", async ({ page, context }) => {
   await stubCafe(context);
   await page.goto("/");

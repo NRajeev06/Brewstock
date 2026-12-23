@@ -1,4 +1,10 @@
 {
+  "headers": [
+    {
+      "source": "/google-sign-in",
+      "headers": [{ "key": "Referrer-Policy", "value": "no-referrer" }]
+    }
+  ],
   "git": {
     "deploymentEnabled": {
       "billing-auth-changes": false

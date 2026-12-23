@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Coffee, Eye, EyeOff } from "lucide-react";
 import { Button, Field, IconButton, Input, Panel, Skeleton } from "../components/UI";
 import { accountAction, apiError, changePassword, endSession, getTeam, inviteStaff, loginAdmin, saveTeamMember } from "../api";
+import { GoogleButtons, GoogleCallback } from "./GoogleSignIn";
 
 const routeNames = {
   "/verify-email": ["Verify email", "verify-email"],
@@ -67,6 +68,8 @@ export function AuthScreen({ onLogin, initialMessage }) {
     }
   }
 
+  if (mode === "/google-sign-in") return <GoogleCallback onLogin={onLogin} />;
+
   return <div className="auth-screen"><Panel className="auth-panel">
     <Coffee aria-hidden="true" />
     <h1>BrewStock</h1>
@@ -87,6 +90,7 @@ export function AuthScreen({ onLogin, initialMessage }) {
       {newPassword && <Field label="Confirm password"><Input name="confirmPassword" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></Field>}
       <Button type="submit" variant="primary" className="auth-submit" disabled={busy}>{busy ? "Please wait…" : title}</Button>
     </form>}
+    {action === "login" && <GoogleButtons onError={message => { setError(true); setMessage(message); }} />}
     <div className="account-links">
       {action !== "login" && <a href="/" onClick={event => choose("/", event)}>Sign in</a>}
       {action !== "forgot-password" && <a href="/forgot-password" onClick={event => choose("/forgot-password", event)}>Forgot password</a>}

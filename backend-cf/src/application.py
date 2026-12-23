@@ -6,7 +6,7 @@ from starlette.formparsers import MultiPartParser
 from starlette.responses import JSONResponse
 
 from rate_limits import OrderBodyLimit
-from routes import auth, charges, customers, items, menu, orders, reports, revenue, stock, suppliers, tables, team
+from routes import auth, charges, customers, google_accounts, items, menu, orders, reports, revenue, stock, suppliers, tables, team
 from security import require_account
 from worker_config import WorkerConfigMiddleware
 
@@ -23,7 +23,7 @@ async def validation_error(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": errors}, status_code=status)
 
 
-for module in (auth, charges, customers, items, menu, orders, reports, revenue, stock, suppliers, tables, team):
+for module in (auth, google_accounts, charges, customers, items, menu, orders, reports, revenue, stock, suppliers, tables, team):
     api.include_router(module.router)
 
 

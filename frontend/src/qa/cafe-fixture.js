@@ -50,6 +50,7 @@ export async function stubCafe(context, { layout = "top", scenario = "populated"
       json,
     });
     if (method === "OPTIONS") return respond(null);
+    if (path === "/auth/google/config") return respond({ enabled: false });
     if (path === "/auth/login") {
       const submitted = request.postDataJSON();
       return submitted.email === email && submitted.password === password ? respond({ ...session, user: { ...user, role } }) : respond({ detail: "Invalid credentials" }, 401);
