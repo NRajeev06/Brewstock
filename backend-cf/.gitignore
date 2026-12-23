@@ -1,0 +1,11 @@
+.dev.vars*
+.env*
+.venv/
+.venv-workers/
+.wrangler/
+python_modules/
+node_modules/
+__pycache__/
+wrangler.local.jsonc
+pylock.toml
+fixtures.local.json
