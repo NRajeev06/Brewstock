@@ -3,7 +3,7 @@ import logging
 from typing import Protocol
 from urllib.parse import quote
 
-from workers import fetch
+from workers import Request, fetch
 
 from worker_config import getenv, request_env, valid_origin
 
@@ -39,12 +39,12 @@ class LinkEmailService:
         route = {"verify": "verify-email", "reset": "reset-password", "invite": "accept-invite",
                  "registration": "complete-registration"}[purpose]
         link = f"{base}/{route}#token={quote(token, safe='')}"
-        key, sender = getenv("EMAIL_API_KEY"), getenv("EMAIL_FROM")
+        key = getenv("EMAIL_API_KEY", "").strip()
+        sender = getenv("EMAIL_FROM", "").strip()
         mock = staging_mail()
         if mock:
             # The simulator receives the same mail payload over a private service binding.
             payload = json.dumps({"to": [to], "subject": f"BrewStock account {purpose}", "text": link})
-            from workers import Request
             request = Request("https://staging-mail.internal/messages", method="POST", body=payload)
             try:
                 response = await mock.fetch(request.js_object)
@@ -62,10 +62,20 @@ class LinkEmailService:
         message = {"sender": {"email": sender, "name": "BrewStock"}, "to": [{"email": to}],
                    "subject": subject, "textContent": text, "tags": ["brewstock-account"]}
         try:
-            response = await fetch("https://api.brevo.com/v3/smtp/email", method="POST", redirect="error",
-                                   headers=headers, body=json.dumps(message))
+            request = Request("https://api.brevo.com/v3/smtp/email", method="POST", redirect="manual",
+                              headers=headers, body=json.dumps(message))
+            response = await fetch(request)
         except Exception as error:
-            logger.warning("Brevo request failed: %s", type(error).__name__)
+            message = str(error).lower()
+            if "header" in message:
+                reason = "header"
+            elif "redirect" in message:
+                reason = "redirect"
+            elif any(word in message for word in ("dns", "tls", "network", "connection")):
+                reason = "connection"
+            else:
+                reason = "transport"
+            logger.warning("Brevo request failed: %s (%s)", type(error).__name__, reason)
             raise EmailUnavailable("The email provider is unavailable.") from None
         if not response.ok:
             reason = "provider-rejection"

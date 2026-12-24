@@ -19,16 +19,21 @@ messages = []
 workers = ModuleType("workers")
 
 
-async def brevo_fetch(url, **options):
+def worker_request(url, **options):
+    return url, options
+
+
+async def brevo_fetch(request):
+    url, options = request
     assert url == "https://api.brevo.com/v3/smtp/email"
     assert options["headers"]["api-key"] == "local-test-key"
-    assert options["redirect"] == "error"
+    assert options["redirect"] == "manual"
     messages.append(json.loads(options["body"]))
     return SimpleNamespace(ok=True)
 
 
 workers.fetch = brevo_fetch
-workers.Request = object
+workers.Request = worker_request
 sys.modules["workers"] = workers
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
