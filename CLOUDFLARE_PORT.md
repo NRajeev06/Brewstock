@@ -15,7 +15,7 @@ A database-free Python Worker probe ran with Wrangler 4.176.0, compatibility dat
 | Database | Keep the Hyperdrive binding and synchronous pg8000. Verify request-owned connections, ordered row locks and transactional commits for password resets, token rotation, stock changes, and duplicate or concurrent payments. Use the disposable Postgres schema with the same migration and RLS. |
 | Accounts | Keep Argon2id settings and stored digest formats. Port role checks, active-account and token-version checks and rotating refresh sessions. Load secrets through Worker environment bindings. Reuse only a matching, deliberately configured JWT secret. |
 | Rate and body limits | For the deployed Worker use a shared atomic limiter, such as a Durable Object, because isolate-local counters can diverge. Keep limits by trusted client IP, normalized email and user ID. Apply request size and quantity limits and expose `Retry-After` through CORS. |
-| Email | Use the Worker HTTPS fetch API for Resend. Bind `EMAIL_API_KEY`, `EMAIL_FROM` and `FRONTEND_URL`; use a mock mail binding in tests. Preserve explicit email-link confirmation and one-time use. |
+| Email | Use the Worker HTTPS fetch API for Brevo. Bind `EMAIL_API_KEY`, `EMAIL_FROM` and `FRONTEND_URL`; use a mock mail binding in tests. Preserve explicit email-link confirmation and one-time use. |
 | QR and terminals | Preserve the Worker’s PNG implementation for the public customer menu. Test card-terminal access from the staging network. An unreachable terminal must report failure without marking an order paid. |
 
 ## Release gates

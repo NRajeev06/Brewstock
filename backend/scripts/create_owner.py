@@ -55,7 +55,7 @@ def main():
         try:
             email_service.send_link(email, "verify", token)
         except EmailUnavailable:
-            parser.exit(1, "Owner saved. Configure email and use Resend Verification or the break-glass option.\n")
+            parser.exit(1, "Owner saved. Configure email and use Send verification again or the break-glass option.\n")
         print("Owner saved. Email verification link sent.")
 
 

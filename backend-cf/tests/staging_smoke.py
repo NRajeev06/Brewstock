@@ -55,7 +55,7 @@ def main():
             status(client.post(path, json=body), 400)
             assert sign_in(kind, updated if kind != "verify" else password)["user"]["role"] == "staff"
         status(client.post("/auth/verify-email", json={"token": fixtures["expired"]}), 400)
-        status(client.post("/auth/register", json={}), 404)
+        status(client.post("/auth/register", json={}), 422)
         existing = status(client.post("/auth/forgot-password", json={"email": "owner@example.test"}), 202).json()
         missing = status(client.post("/auth/forgot-password", json={"email": "missing@example.test"}), 202).json()
         assert existing == missing

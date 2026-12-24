@@ -16,7 +16,7 @@ class EmailUnavailable(Exception):
 
 class LinkEmailService:
     def send_link(self, to: str, purpose: str, token: str) -> None:
-        mode = os.getenv("EMAIL_MODE", "resend")
+        mode = os.getenv("EMAIL_MODE", "brevo")
         base = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
         url = urlsplit(base)
         dev = mode == "development" and os.getenv("APP_ENV") == "development"
@@ -31,12 +31,14 @@ class LinkEmailService:
             return
 
         api_key, sender = os.getenv("EMAIL_API_KEY"), os.getenv("EMAIL_FROM")
-        if mode != "resend" or not api_key or not sender:
+        if mode != "brevo" or not api_key or not sender:
             raise EmailUnavailable("Configure the email provider.")
         try:
-            response = httpx.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {api_key}"},
-                                  json={"from": sender, "to": [to], "subject": f"BrewStock account {purpose}",
-                                        "text": f"Open this link to continue in BrewStock:\n\n{link}"}, timeout=8)
+            response = httpx.post("https://api.brevo.com/v3/smtp/email", headers={"api-key": api_key},
+                                  json={"sender": {"email": sender, "name": "BrewStock"}, "to": [{"email": to}],
+                                        "subject": f"BrewStock account {purpose}",
+                                        "textContent": f"Open this link to continue in BrewStock:\n\n{link}"},
+                                  timeout=8)
             response.raise_for_status()
         except httpx.HTTPError:
             raise EmailUnavailable("The email provider could not accept the message.") from None

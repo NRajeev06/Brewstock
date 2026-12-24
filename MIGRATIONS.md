@@ -7,7 +7,7 @@ This branch updates the Render backend in `backend/` and the Vercel frontend in 
 1. Export and verify a backup, including the existing `users`, `cafes`, and `orders` tables. Preserve access to the previous releases and record their API URLs. Check the café ID that the owner must retain. The bootstrap script requires that explicit ID and never creates a second café.
 2. Review duplicate case-insensitive email addresses with the query below. The migration aborts atomically if the unique index cannot be created. Resolve duplicates yourself before running it. Existing usernames that lack a real email must be migrated through an owner-managed account or a verified owner bootstrap.
 3. Run [001_billing_auth.sql](backend/migrations/001_billing_auth.sql) with the intended Postgres role. The app needs a dedicated server-side connection with permission to operate on these RLS-protected tables. There are no policies for `anon` or `authenticated`. Use a suitably privileged server role, never the Supabase public client. The SQL adds columns and tables and enables RLS on each new table. Existing records are left as they are.
-4. Configure the backend environment below and configure a verified sending domain with Resend. Set `FRONTEND_URL` to the real HTTPS Vercel origin.
+4. Configure the backend environment below and verify the sender in Brevo. Set `FRONTEND_URL` to the real HTTPS Vercel origin.
 5. Bootstrap or recover an owner, using the migrated database in the operator shell. Enter a strong password when prompted. Open the email verification link after the new frontend pages are available. During a coordinated cutover, use the break-glass flag only after independently verifying ownership of the address.
 
 ```sql
@@ -23,7 +23,7 @@ python -m scripts.create_owner --cafe-id YOUR_EXISTING_CAFE_ID --email OWNER_EMA
 
 For break-glass recovery, append `--mark-verified`. It explicitly marks the address verified without emailing it. The script requires an interactive password and confirmation. It can replace an existing owner password in that café and invalidate their current sessions. An existing owner with a verified address keeps verification during recovery.
 
-Existing registered accounts have no verification timestamp after migration. An account with a valid email can use **Resend verification**, confirm the link, then use **Forgot password** to set an Argon2id password. Invite or reactivate staff from **Team**. Historical orders retain the old total and have a null subtotal and no fabricated charge breakdown.
+Existing registered accounts have no verification timestamp after migration. An account with a valid email can use **Send verification again**, confirm the link, then use **Forgot password** to set an Argon2id password. Invite or reactivate staff from **Team**. Historical orders retain the old total and have a null subtotal and no fabricated charge breakdown.
 
 ## 2. Backend and frontend deployment
 
@@ -44,8 +44,8 @@ Build and deploy the corresponding frontend with `VITE_API_URL` pointing at that
 | `DATABASE_URL` | Existing Supabase Postgres connection for the backend |
 | `JWT_SECRET` | Required random secret at least 32 bytes. Keep it stable across instances of the same release |
 | `FRONTEND_URL`, `CORS_ORIGINS` | HTTPS public app origin for email and menu QR links. CORS uses a comma-separated allowlist |
-| `APP_ENV`, `EMAIL_MODE` | Set `production` and `resend` on Render |
-| `EMAIL_API_KEY`, `EMAIL_FROM` | Resend API key and From address on a verified domain. Disable link tracking on transactional auth emails |
+| `APP_ENV`, `EMAIL_MODE` | Set `production` and `brevo` on Render |
+| `EMAIL_API_KEY`, `EMAIL_FROM` | Brevo API key and a From address verified in Brevo. Disable link tracking on transactional auth emails |
 | `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | 20 minutes, bounded to 15–30 minutes, and 14 days maximum per refresh family |
 | `VERIFY_TOKEN_HOURS`, `RESET_TOKEN_HOURS`, `INVITE_TOKEN_HOURS` | 24, 1, and 24 hours |
 | `ARGON2_TIME_COST`, `ARGON2_MEMORY_KIB` | Minimum 2 passes and 19,456 KiB, parallelism 1 |
@@ -60,7 +60,7 @@ Build and deploy the corresponding frontend with `VITE_API_URL` pointing at that
 | `ORDER_MAX_BODY_BYTES` | 32,768 bytes for orders and quotes. Up to 50 lines and 20 units total per item |
 | `CLIENT_IP_HEADER`, `TRUSTED_PROXY_CIDRS` | Empty by default. Set a supported header and verified proxy CIDRs together |
 
-On a disposable machine only, `APP_ENV=development` plus `EMAIL_MODE=development` prints email links to the local console. Use synthetic accounts and a throwaway database in this mode. Mail delivery issues in other modes log the operation type only. Resend requires a verified sending domain. [Verify a domain in Resend](https://resend.com/docs/dashboard/domains/introduction)
+On a disposable machine only, `APP_ENV=development` plus `EMAIL_MODE=development` prints email links to the local console. Use synthetic accounts and a throwaway database in this mode. Mail delivery issues in other modes log the operation type only. [Verify a sender in Brevo](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email)
 
 ## Rollback
 
@@ -76,7 +76,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/001_billing_auth.r
 
 The app sends a short-lived bearer access token from memory and keeps the rotating refresh token in tab-scoped browser storage. The backend stores only its SHA-256 digest. A stolen refresh token can still be used before detection, so keep third-party scripts minimal. Reuse revokes that session family, and changes to a password, role or account status invalidate sessions using the stored token version. When frontend and API share a site, move the refresh token to a Secure, HttpOnly, SameSite cookie, with CSRF and origin checks for refresh and logout. Keep verification links in the URL fragment and require an explicit action to consume the token.
 
-When adding a second Render instance or Worker isolate, replace the in-memory limiter with a shared atomic implementation. A Cloudflare port needs the new models and RLS migration, per-request Hyperdrive transactions including row locks, the billing and receipt data contracts, role checks and token revocation, the HTTPS Resend adapter, verified proxy IP handling, and a compatible Argon2id implementation. Measure the password hashing memory and CPU budget before cutover. Re-test the public menu and QR, payments, settings, email links, stock, and revenue.
+When adding a second Render instance or Worker isolate, replace the in-memory limiter with a shared atomic implementation. A Cloudflare port needs the new models and RLS migration, per-request Hyperdrive transactions including row locks, the billing and receipt data contracts, role checks and token revocation, the Brevo HTTPS adapter, verified proxy IP handling, and a compatible Argon2id implementation. Measure the password hashing memory and CPU budget before cutover. Re-test the public menu and QR, payments, settings, email links, stock, and revenue.
 
 ## Local verification
 

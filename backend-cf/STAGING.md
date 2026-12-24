@@ -11,6 +11,14 @@ This configuration targets `brewstock-billing-staging`. The Hyperdrive ID is a p
 
 ## Hosted staging
 
-Set up a separate throwaway Postgres database and Hyperdrive configuration. Replace the placeholder in a staging-only config. Bind a staging JWT secret and a private staging hostname or route. Configure the staging frontend origin and Resend sender. For mock email delivery, bind a staging-only service as `STAGING_MAIL`. The service must accept a private POST to `/messages` containing the synthetic message. Keep it inaccessible through public Worker routes.
+Set up a separate throwaway Postgres database and Hyperdrive configuration. Replace the placeholder in a staging-only config. Bind a staging JWT secret and a private staging hostname or route. Configure the staging frontend origin and Brevo sender. For mock email delivery, bind a staging-only service as `STAGING_MAIL`. The service must accept a private POST to `/messages` containing the synthetic message. Keep it inaccessible through public Worker routes.
 
-Local tests do not measure hosted Worker CPU limits, prove delivery through Resend, or establish connectivity to a physical card terminal. Verify each on staging before a production cutover. Apply the production migration and bootstrap a verified owner separately using [MIGRATIONS.md](../MIGRATIONS.md).
+Local tests do not measure hosted Worker CPU limits, prove delivery through Brevo, or establish connectivity to a physical card terminal. Verify each on staging before a production cutover. Apply the production migration and bootstrap a verified owner separately using [MIGRATIONS.md](../MIGRATIONS.md).
+
+## Customer registration with Brevo
+
+In the Cloudflare dashboard, add `EMAIL_API_KEY` as a Worker secret with a Brevo API key and set `EMAIL_FROM` to the sender email verified in Brevo. Use the HTTPS Vercel origin for `FRONTEND_URL`.
+
+Add and verify the sender in Brevo before testing. Brevo may temporarily substitute an `@brevosend.com` address for a sender without an authenticated domain. Verify actual delivery to a controlled mailbox before opening production signup. [Brevo sender guidance](https://help.brevo.com/hc/en-us/articles/16045394674066-Troubleshooting-Domain-authentication)
+
+The Register form sends a browser link. A workspace and its first owner are created in one transaction only after the recipient opens that link and submits the setup form. Use a separate staging database for that check.

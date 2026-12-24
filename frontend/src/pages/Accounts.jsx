@@ -6,8 +6,10 @@ import { accountAction, apiError, changePassword, endSession, getTeam, inviteSta
 import useCafeQuery from "../useCafeQuery";
 
 const routeNames = {
+  "/register": ["Register", "register"],
+  "/complete-registration": ["Create workspace", "complete-registration"],
   "/verify-email": ["Verify email", "verify-email"],
-  "/resend-verification": ["Resend verification", "resend-verification"],
+  "/resend-verification": ["Send verification again", "resend-verification"],
   "/forgot-password": ["Forgot password", "forgot-password"],
   "/reset-password": ["Reset password", "reset-password"],
   "/accept-invite": ["Accept invite", "accept-invite"],
@@ -22,8 +24,9 @@ export function AuthScreen({ onLogin, initialMessage }) {
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(false);
   const [title, action] = routeNames[mode] || ["Sign in", "login"];
-  const emailFlow = ["login", "forgot-password", "resend-verification"].includes(action);
-  const newPassword = ["reset-password", "accept-invite"].includes(action);
+  const emailFlow = ["login", "register", "forgot-password", "resend-verification"].includes(action);
+  const completingRegistration = action === "complete-registration";
+  const newPassword = completingRegistration || ["reset-password", "accept-invite"].includes(action);
   const tokenFlow = action === "verify-email" || newPassword;
 
   useEffect(() => {
@@ -57,13 +60,19 @@ export function AuthScreen({ onLogin, initialMessage }) {
       else {
         const body = emailFlow ? { email: values.email } : { token: linkToken };
         if (newPassword) body.password = values.password;
+        if (completingRegistration) {
+          body.name = values.name;
+          body.cafe_name = values.cafe_name;
+        }
         const result = await accountAction(action, body);
         setDone(true);
         setMessage(result.message);
       }
     } catch (failure) {
       setError(true);
-      setMessage(apiError(failure, "Could not complete this account request."));
+      setMessage(action === "register" && failure.response?.status === 503
+        ? "Registration email is temporarily unavailable. Please try again later."
+        : apiError(failure, "Could not complete this account request."));
     } finally {
       setBusy(false);
     }
@@ -76,9 +85,14 @@ export function AuthScreen({ onLogin, initialMessage }) {
       <p>{action === "login" ? "Sign in to the café workspace" : title}</p>
     </header>
     {(message ?? initialMessage) && <p className={error ? "workspace-feedback" : "workspace-muted"} role={error ? "alert" : "status"}>{message ?? initialMessage}</p>}
+    {!done && action === "register" && <p className="workspace-muted">Verify your email to create your own café workspace.</p>}
     {tokenFlow && !linkToken && <p className="workspace-feedback" role="alert">Open the link from your BrewStock email.</p>}
     {!done && (!tokenFlow || linkToken) && <form key={mode} onSubmit={submit}>
       {emailFlow && <Field label="Email"><Input name="email" type="email" autoComplete="email" maxLength={254} required /></Field>}
+      {completingRegistration && <>
+        <Field label="Your name"><Input name="name" autoComplete="name" maxLength={100} required /></Field>
+        <Field label="Workspace name"><Input name="cafe_name" autoComplete="organization" maxLength={160} required /></Field>
+      </>}
       {(action === "login" || newPassword) && <div className="password-control">
         <Field label={newPassword ? "New password" : "Password"}>
           <Input name="password" type={showPassword ? "text" : "password"} autoComplete={newPassword ? "new-password" : "current-password"}
@@ -92,9 +106,10 @@ export function AuthScreen({ onLogin, initialMessage }) {
       <Button type="submit" variant="primary" className="auth-submit" disabled={busy}>{busy ? "Please wait…" : title}</Button>
     </form>}
     <div className="account-links">
+      {action === "login" && <a href="/register" onClick={event => choose("/register", event)}>Register</a>}
       {action !== "login" && <a href="/" onClick={event => choose("/", event)}>Sign in</a>}
       {action !== "forgot-password" && <a href="/forgot-password" onClick={event => choose("/forgot-password", event)}>Forgot password</a>}
-      {action !== "resend-verification" && <a href="/resend-verification" onClick={event => choose("/resend-verification", event)}>Resend verification</a>}
+      {action !== "resend-verification" && <a href="/resend-verification" onClick={event => choose("/resend-verification", event)}>Send verification again</a>}
     </div>
   </Panel></div>;
 }

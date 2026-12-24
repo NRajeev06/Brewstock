@@ -1,3 +1,4 @@
+import json
 from typing import Protocol
 from urllib.parse import quote
 
@@ -14,15 +15,29 @@ class EmailUnavailable(Exception):
     pass
 
 
+def staging_mail():
+    if getenv("APP_ENV") == "staging":
+        return getattr(request_env.get(None), "STAGING_MAIL", None)
+    return None
+
+
+def email_available():
+    if staging_mail():
+        return True
+    return bool(
+        getenv("EMAIL_API_KEY") and getenv("EMAIL_FROM")
+        and getenv("FRONTEND_URL", "").startswith("https://")
+    )
+
+
 class LinkEmailService:
     async def send_link(self, to: str, purpose: str, token: str) -> None:
-        import json
-
         base = valid_origin(getenv("FRONTEND_URL", ""))
-        route = {"verify": "verify-email", "reset": "reset-password", "invite": "accept-invite"}[purpose]
+        route = {"verify": "verify-email", "reset": "reset-password", "invite": "accept-invite",
+                 "registration": "complete-registration"}[purpose]
         link = f"{base}/{route}#token={quote(token, safe='')}"
         key, sender = getenv("EMAIL_API_KEY"), getenv("EMAIL_FROM")
-        mock = getattr(request_env.get(), "STAGING_MAIL", None) if getenv("APP_ENV") == "staging" else None
+        mock = staging_mail()
         if mock:
             # The simulator receives the same mail payload over a private service binding.
             payload = json.dumps({"to": [to], "subject": f"BrewStock account {purpose}", "text": link})
@@ -36,14 +51,16 @@ class LinkEmailService:
                 raise EmailUnavailable("Staging mail was rejected.")
             return
 
-        if not key or not sender or not base.startswith("https://"):
+        if not email_available():
             raise EmailUnavailable("Configure HTTPS and the email provider.")
-        payload = json.dumps({"from": sender, "to": [to], "subject": f"BrewStock account {purpose}",
-                              "text": f"Open this link to continue in BrewStock:\n\n{link}"})
+        subject = "Verify your BrewStock email" if purpose == "registration" else f"BrewStock account {purpose}"
+        text = f"Open this link to continue in BrewStock:\n\n{link}"
+        headers = {"Content-Type": "application/json", "api-key": key}
+        message = {"sender": {"email": sender, "name": "BrewStock"}, "to": [{"email": to}],
+                   "subject": subject, "textContent": text, "tags": ["brewstock-account"]}
         try:
-            response = await fetch("https://api.resend.com/emails", method="POST", redirect="error",
-                                   headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                                   body=payload)
+            response = await fetch("https://api.brevo.com/v3/smtp/email", method="POST", redirect="error",
+                                   headers=headers, body=json.dumps(message))
         except Exception:
             raise EmailUnavailable("The email provider is unavailable.") from None
         if not response.ok:

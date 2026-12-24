@@ -1,22 +1,25 @@
 import logging
 import re
 import secrets
+import time
 from datetime import datetime, timedelta
 from functools import lru_cache
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import models
 from account_service import change_credentials, digest, find_email, issue_email_token, lock_user, redeem_email_token, revoke_sessions
 from database import get_db
-from email_service import EmailUnavailable, email_service
+from email_service import EmailUnavailable, email_available, email_service
 from rate_limits import enforce, setting
 from security import (access_lifetime, create_access_token, hash_password, password_hasher, require_account,
-                      require_owner, unauthorized, user_info, verify_password)
+                      read_signed_claims, require_owner, sign_claims, unauthorized, user_info, verify_password)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+REGISTRATION_ISSUER = "brewstock-registration"
 GENERIC_EMAIL = {"message": "If the account can receive this email, we’ll send a link shortly."}
 
 
@@ -40,6 +43,13 @@ class TokenRequest(BaseModel):
 
 
 class PasswordTokenRequest(TokenRequest):
+    password: str = Field(max_length=128)
+
+
+class RegistrationRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=2048)
+    name: str = Field(max_length=100)
+    cafe_name: str = Field(max_length=160)
     password: str = Field(max_length=128)
 
 
@@ -145,6 +155,48 @@ async def request_email(payload, purpose, request, tasks, db):
         db.commit()
         tasks.add_task(send_link, user.email, purpose, token)
     return GENERIC_EMAIL
+
+
+@router.post("/register", status_code=202)
+async def register(payload: EmailRequest, request: Request):
+    email = normalized_email(payload.email)
+    if not email_available():
+        raise HTTPException(503, "Registration email is temporarily unavailable.")
+    await enforce(request, "email", 3, 3600, digest(email))
+    token = sign_claims({"iss": REGISTRATION_ISSUER, "sub": email,
+                         "exp": int(time.time()) + setting("VERIFY_TOKEN_HOURS", 24) * 3600})
+    try:
+        await email_service.send_link(email, "registration", token)
+    except EmailUnavailable:
+        logging.getLogger("brewstock.email").warning("Registration email could not be delivered")
+        raise HTTPException(503, "Registration email is temporarily unavailable.") from None
+    return {"message": "Check your email for a verification link to finish creating your workspace."}
+
+
+@router.post("/complete-registration", status_code=201)
+async def complete_registration(payload: RegistrationRequest, request: Request, db: Session = Depends(get_db)):
+    await enforce(request, "token", 10, 60)
+    try:
+        email = normalized_email(read_signed_claims(payload.token, REGISTRATION_ISSUER)["sub"])
+    except (ValueError, KeyError, TypeError, AttributeError, UnicodeError, OverflowError, HTTPException):
+        raise HTTPException(400, "This verification link is invalid or expired.") from None
+    name, cafe_name = payload.name.strip(), payload.cafe_name.strip()
+    if not name or not cafe_name:
+        raise HTTPException(400, "Enter your name and workspace name.")
+    if find_email(db, email):
+        raise HTTPException(409, "This email already has a BrewStock account. Sign in or reset your password.")
+    cafe = models.Cafe(name=cafe_name)
+    user = models.User(cafe=cafe, name=name, email=email, role="owner", is_active=True,
+                       email_verified_at=datetime.utcnow(), password_hash=hash_password(payload.password))
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if find_email(db, email):
+            raise HTTPException(409, "This email already has a BrewStock account. Sign in or reset your password.") from None
+        raise
+    return {"message": "Email verified and workspace created. You can sign in now."}
 
 
 @router.post("/resend-verification", status_code=202)

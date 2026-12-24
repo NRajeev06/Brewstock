@@ -70,29 +70,38 @@ def access_lifetime():
     return min(30, max(15, setting("ACCESS_TOKEN_MINUTES", 20))) * 60
 
 
-def create_access_token(user, family):
+def sign_claims(claims):
     header = encode(b'{"alg":"HS256","typ":"JWT"}')
+    payload = encode(json.dumps(claims, separators=(",", ":")).encode())
+    signature = hmac.digest(jwt_secret(), f"{header}.{payload}".encode("ascii"), "sha256")
+    return f"{header}.{payload}.{encode(signature)}"
+
+
+def read_signed_claims(token, issuer):
+    if len(token) > 2048:
+        raise ValueError("Token is too long")
+    header, payload, signature = token.split(".")
+    if json.loads(decode(header)) != {"alg": "HS256", "typ": "JWT"}:
+        raise ValueError
+    expected = hmac.digest(jwt_secret(), f"{header}.{payload}".encode("ascii"), "sha256")
+    if not hmac.compare_digest(decode(signature), expected):
+        raise ValueError
+    claims = json.loads(decode(payload))
+    if (claims["iss"] != issuer or type(claims["exp"]) is not int or time.time() >= claims["exp"]):
+        raise ValueError
+    return claims
+
+
+def create_access_token(user, family):
     now = int(time.time())
-    claims = encode(json.dumps({"iss": "brewstock", "sub": str(user.id), "ver": user.token_version or 0,
-                                "sid": family, "iat": now, "exp": now + access_lifetime()},
-                               separators=(",", ":")).encode())
-    signature = hmac.digest(jwt_secret(), f"{header}.{claims}".encode("ascii"), "sha256")
-    return f"{header}.{claims}.{encode(signature)}"
+    return sign_claims({"iss": "brewstock", "sub": str(user.id), "ver": user.token_version or 0,
+                        "sid": family, "iat": now, "exp": now + access_lifetime()})
 
 
 def verify_access_token(token):
-    if len(token) > 2048:
-        raise unauthorized()
     try:
-        header, payload, signature = token.split(".")
-        if json.loads(decode(header)) != {"alg": "HS256", "typ": "JWT"}:
-            raise ValueError
-        expected = hmac.digest(jwt_secret(), f"{header}.{payload}".encode("ascii"), "sha256")
-        if not hmac.compare_digest(decode(signature), expected):
-            raise ValueError
-        claims = json.loads(decode(payload))
-        if (claims["iss"] != "brewstock" or type(claims["exp"]) is not int or time.time() >= claims["exp"]
-                or not isinstance(claims["sid"], str) or type(claims["ver"]) is not int):
+        claims = read_signed_claims(token, "brewstock")
+        if not isinstance(claims["sid"], str) or type(claims["ver"]) is not int:
             raise ValueError
         return {**claims, "user_id": int(claims["sub"])}
     except (ValueError, KeyError, TypeError, UnicodeError, OverflowError):

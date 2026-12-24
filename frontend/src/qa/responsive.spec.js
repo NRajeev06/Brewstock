@@ -469,3 +469,43 @@ test("Settings reuses confirmed edits and Account fits on a phone", async ({ pag
   expect(settingsReads).toBe(1);
   expect(chargeReads).toBe(1);
 });
+
+test("new customers create a workspace after following an email link", async ({ page, context }) => {
+  await stubCafe(context);
+  const email = "new-owner@example.test";
+  let registrations = 0;
+  let completions = 0;
+  await page.route("**/auth/register", async route => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    expect(route.request().postDataJSON()).toEqual({ email });
+    registrations++;
+    return route.fulfill({ status: 202, json: { message: "Check your email for a verification link." } });
+  });
+  await page.route("**/auth/complete-registration", async route => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    expect(route.request().postDataJSON()).toEqual({ token: "synthetic-registration-token", name: "Test Owner",
+      cafe_name: "Test Workspace", password: "Test password 5678" });
+    completions++;
+    return route.fulfill({ status: 201, json: { message: "Email verified and workspace created." } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "Register" }).click();
+  await page.getByRole("textbox", { name: "Email", exact: true }).fill(email);
+  await page.getByRole("button", { name: "Register", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Check your email for a verification link.");
+  expect(completions).toBe(0);
+
+  await page.goto("/complete-registration#token=synthetic-registration-token");
+  await expect(page).toHaveURL(/\/complete-registration$/);
+  await page.getByLabel("Your name").fill("Test Owner");
+  await page.getByLabel("Workspace name").fill("Test Workspace");
+  await page.getByLabel("New password", { exact: true }).fill("Test password 5678");
+  await page.getByLabel("Confirm password").fill("Test password 5678");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page.getByRole("status")).toHaveText("Email verified and workspace created.");
+  expect(registrations).toBe(1);
+  expect(completions).toBe(1);
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+});
