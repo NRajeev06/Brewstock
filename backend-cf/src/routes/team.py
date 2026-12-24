@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 import models
 from account_service import digest, find_email, issue_email_token, revoke_sessions
 from database import get_db
-from rate_limits import enforce
+from rate_limits import enforce_email
 from routes.auth import normalized_email, send_link
 from security import require_owner, user_info
 
@@ -41,7 +41,7 @@ async def invite(payload: InviteRequest, request: Request, tasks: BackgroundTask
            owner=Depends(require_owner), db: Session = Depends(get_db)):
     cafe_id = owner["cafe_id"]
     email = normalized_email(payload.email)
-    await enforce(request, "email", 3, 3600, digest(email))
+    await enforce_email(request, "invite", digest(email))
     if not payload.name.strip():
         raise HTTPException(400, "Enter a name.")
     lock_cafe(db, cafe_id)

@@ -22,7 +22,7 @@ async def get_categories(
     owner: Optional[dict] = Depends(get_optional_owner),
 ):
     if owner is None:
-        await enforce(request, "public_menu", 60, 60)
+        await enforce(request, "public_menu", 240, 60)
     target_cafe_id = get_owner_cafe_id(owner) if owner is not None else cafe_id
     return db.query(models.MenuCategory).filter(
         models.MenuCategory.cafe_id == target_cafe_id
@@ -59,7 +59,7 @@ async def get_menu_items(
     owner: Optional[dict] = Depends(get_optional_owner),
 ):
     if owner is None:
-        await enforce(request, "public_menu", 60, 60)
+        await enforce(request, "public_menu", 240, 60)
     target_cafe_id = get_owner_cafe_id(owner) if owner is not None else cafe_id
     return db.query(models.MenuItem).options(
         joinedload(models.MenuItem.ingredients),
@@ -158,11 +158,11 @@ def _build_menu_url(cafe_id: int) -> str:
 
 @router.get("/qr/{cafe_id}/url")
 async def get_qr_url(cafe_id: int, request: Request):
-    await enforce(request, "public_menu", 60, 60)
+    await enforce(request, "public_menu", 240, 60)
     return {"url": _build_menu_url(cafe_id)}
 
 
 @router.get("/qr/{cafe_id}")
 async def get_qr_code(cafe_id: int, request: Request):
-    await enforce(request, "public_menu", 60, 60)
+    await enforce(request, "public_menu", 240, 60)
     return Response(content=render_qr_png(_build_menu_url(cafe_id)), media_type="image/png")

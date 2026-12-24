@@ -60,7 +60,12 @@ def main():
         missing = status(client.post("/auth/forgot-password", json={"email": "missing@example.test"}), 202).json()
         assert existing == missing
         status(client.post("/auth/resend-verification", json={"email": "missing@example.test"}), 202)
-        status(client.post("/auth/resend-verification", json={"email": "missing2@example.test"}), 429)
+        for _ in range(2):
+            status(client.post("/auth/resend-verification", json={"email": "missing@example.test"}), 202)
+        throttled = status(client.post("/auth/resend-verification", json={"email": "missing@example.test"}), 429)
+        assert 0 < int(throttled.headers["retry-after"]) <= 300
+        status(client.post("/auth/resend-verification", json={"email": "missing2@example.test"}), 202)
+        status(client.post("/auth/forgot-password", json={"email": "missing@example.test"}), 202)
 
         invited = status(client.get("/team/", headers=owner), 200).json()
         staff_id = next(u["id"] for u in invited if u["email"] == "staff@example.test")

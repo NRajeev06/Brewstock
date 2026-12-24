@@ -50,7 +50,7 @@ async def get_order(order_id: int, db: Session = Depends(get_db), owner=Depends(
 async def quote_order(payload: schemas.OrderCreate, request: Request, db: Session = Depends(get_db),
                 owner=Depends(get_optional_owner)):
     if owner is None:
-        await enforce(request, "public_menu", 60, 60)
+        await enforce(request, "public_menu", 240, 60)
     cafe_id = owner["cafe_id"] if owner else payload.cafe_id
     amounts, lines, _ = price_order(db, cafe_id, payload, owner is not None)
     return {**amounts, "lines": [{"menu_item_id": item.id, "subtotal": subtotal}

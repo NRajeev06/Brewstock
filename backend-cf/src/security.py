@@ -131,7 +131,7 @@ async def get_optional_owner(
     ).filter(models.RefreshSession.expires_at > datetime.utcnow()).first()
     if session is None:
         raise unauthorized()
-    await enforce(request, "authenticated", 120, 60, str(user.id), include_ip=False)
+    await enforce(request, "authenticated", 300, 60, str(user.id), include_ip=False)
     return {**user_info(user), "user_id": user.id, "family": claims["sid"]}
 
 

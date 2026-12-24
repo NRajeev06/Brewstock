@@ -57,10 +57,14 @@ export async function logout() {
 
 export function apiError(error, fallback = "The request failed. Please try again.") {
   if (error?.response?.status === 429) {
-    const seconds = Number(error.response.headers["retry-after"]);
-    return seconds > 0
-      ? "Too many attempts, try again in " + Math.ceil(seconds) + " seconds."
-      : "Too many attempts. Try again shortly.";
+    const seconds = Math.ceil(Number(error.response.headers?.["retry-after"]));
+    if (seconds > 0) {
+      const minutes = Math.ceil(seconds / 60);
+      const wait = seconds < 60 ? `${seconds} ${seconds === 1 ? "second" : "seconds"}`
+        : `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+      return `Too many requests. Try again in ${wait}.`;
+    }
+    return "Too many requests. Try again shortly.";
   }
   if (!error?.response) return "Could not reach the BrewStock server. Try again.";
   if (error.response.status >= 500) return "The BrewStock server is temporarily unavailable.";

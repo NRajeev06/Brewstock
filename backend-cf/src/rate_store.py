@@ -17,23 +17,26 @@ class RateLimitStore(DurableObject):
     async def fetch(self, request):
         body = await request.json()
         now = int(time.time() * 1000)
-        keys = body["keys"]
-        limit, window = body["limit"], body["window"]
+        buckets = body.get("buckets")
+        if buckets is None:
+            # Accept requests still in flight from the previous Worker version.
+            buckets = [{"key": key, "limit": body["limit"], "window": body["window"]}
+                       for key in body["keys"]]
 
         # There is no suspension point inside the SQLite transaction.
         def record():
             self.sql.exec("DELETE FROM hits WHERE expires <= ?", now)
             wait = 0
-            for key in keys:
+            for bucket in buckets:
                 state = self.sql.exec(
-                    "SELECT count(*) AS total, min(expires) AS first FROM hits WHERE bucket = ?", key,
+                    "SELECT count(*) AS total, min(expires) AS first FROM hits WHERE bucket = ?", bucket["key"],
                 ).one()
-                if state.total >= limit:
+                if state.total >= bucket["limit"]:
                     wait = max(wait, math.ceil((state.first - now) / 1000))
             if wait:
                 return wait
-            for key in keys:
-                self.sql.exec("INSERT INTO hits VALUES (?, ?)", key, now + window * 1000)
+            for bucket in buckets:
+                self.sql.exec("INSERT INTO hits VALUES (?, ?)", bucket["key"], now + bucket["window"] * 1000)
             return 0
 
         wait = self.ctx.storage.transactionSync(record)

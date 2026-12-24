@@ -14,7 +14,7 @@ import models
 from account_service import change_credentials, digest, find_email, issue_email_token, lock_user, redeem_email_token, revoke_sessions
 from database import get_db
 from email_service import EmailUnavailable, email_available, email_service
-from rate_limits import enforce, setting
+from rate_limits import enforce, enforce_email, setting
 from security import (access_lifetime, create_access_token, hash_password, password_hasher, require_account,
                       read_signed_claims, require_owner, sign_claims, unauthorized, user_info, verify_password)
 
@@ -80,7 +80,7 @@ def issue_session(db, user, family=None, expiry=None):
 @router.post("/login")
 async def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     email = normalized_email(payload.email)
-    await enforce(request, "login", 5, 60, digest(email))
+    await enforce(request, "login", 5, 60, digest(email), ip_budget=(50, 60))
     # Verify against a dummy hash for unknown or legacy accounts.
     user = find_email(db, email, lock=True)
     now = datetime.utcnow()
@@ -112,7 +112,7 @@ async def login(payload: LoginRequest, request: Request, response: Response, db:
 
 @router.post("/refresh")
 async def refresh(payload: RefreshRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    await enforce(request, "refresh", 30, 60)
+    await enforce(request, "refresh", 120, 60)
     token_hash = digest(payload.refresh_token)
     found = db.query(models.RefreshSession.user_id).filter_by(token_hash=token_hash).first()
     user = lock_user(db, found.user_id) if found else None
@@ -147,7 +147,7 @@ async def send_link(to, purpose, token):
 
 async def request_email(payload, purpose, request, tasks, db):
     email = normalized_email(payload.email)
-    await enforce(request, "email", 3, 3600, digest(email))
+    await enforce_email(request, purpose, digest(email))
     user = find_email(db, email, lock=True)
     if user and user.is_active and ((purpose == "verify" and not user.email_verified_at and user.password_hash)
                                     or (purpose == "reset" and user.email_verified_at)):
@@ -162,7 +162,7 @@ async def register(payload: EmailRequest, request: Request):
     email = normalized_email(payload.email)
     if not email_available():
         raise HTTPException(503, "Registration email is temporarily unavailable.")
-    await enforce(request, "email", 3, 3600, digest(email))
+    await enforce_email(request, "registration", digest(email))
     token = sign_claims({"iss": REGISTRATION_ISSUER, "sub": email,
                          "exp": int(time.time()) + setting("VERIFY_TOKEN_HOURS", 24) * 3600})
     try:
@@ -175,7 +175,7 @@ async def register(payload: EmailRequest, request: Request):
 
 @router.post("/complete-registration", status_code=201)
 async def complete_registration(payload: RegistrationRequest, request: Request, db: Session = Depends(get_db)):
-    await enforce(request, "token", 10, 60)
+    await enforce(request, "token", 10, 60, digest(payload.token), ip_budget=(60, 60))
     try:
         email = normalized_email(read_signed_claims(payload.token, REGISTRATION_ISSUER)["sub"])
     except (ValueError, KeyError, TypeError, AttributeError, UnicodeError, OverflowError, HTTPException):
@@ -211,7 +211,7 @@ async def forgot(payload: EmailRequest, request: Request, tasks: BackgroundTasks
 
 @router.post("/verify-email")
 async def verify(payload: TokenRequest, request: Request, db: Session = Depends(get_db)):
-    await enforce(request, "token", 10, 60)
+    await enforce(request, "token", 10, 60, digest(payload.token), ip_budget=(60, 60))
     user = redeem_email_token(db, payload.token, "verify")
     user.email = user.email.strip().lower()
     user.email_verified_at = datetime.utcnow()
@@ -221,7 +221,7 @@ async def verify(payload: TokenRequest, request: Request, db: Session = Depends(
 
 @router.post("/reset-password")
 async def reset(payload: PasswordTokenRequest, request: Request, db: Session = Depends(get_db)):
-    await enforce(request, "token", 10, 60)
+    await enforce(request, "token", 10, 60, digest(payload.token), ip_budget=(60, 60))
     user = redeem_email_token(db, payload.token, "reset")
     change_credentials(db, user, hash_password(payload.password))
     db.commit()
@@ -230,7 +230,7 @@ async def reset(payload: PasswordTokenRequest, request: Request, db: Session = D
 
 @router.post("/accept-invite")
 async def accept(payload: PasswordTokenRequest, request: Request, db: Session = Depends(get_db)):
-    await enforce(request, "token", 10, 60)
+    await enforce(request, "token", 10, 60, digest(payload.token), ip_budget=(60, 60))
     user = redeem_email_token(db, payload.token, "invite")
     change_credentials(db, user, hash_password(payload.password))
     user.email_verified_at = datetime.utcnow()

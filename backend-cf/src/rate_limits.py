@@ -24,15 +24,28 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-async def enforce(request: Request, kind: str, default: int, seconds: int, *subjects: str, include_ip: bool = True):
-    raw_keys = (["ip:" + client_ip(request)] if include_ip else []) + ["subject:" + s for s in subjects]
-    keys = sorted({hashlib.sha256(key.encode()).hexdigest() for key in raw_keys})
-    options = {"keys": keys, "limit": setting(kind.upper() + "_RATE_LIMIT", default),
-               "window": setting(kind.upper() + "_RATE_WINDOW", seconds)}
+async def enforce(request: Request, kind: str, default: int, seconds: int, *subjects: str,
+                  include_ip: bool = True, ip_budget: tuple[int, int] | None = None):
+    prefix = kind.upper()
+    limit = setting(prefix + "_RATE_LIMIT", default)
+    window = setting(prefix + "_RATE_WINDOW", seconds)
+    policies = {f"subject:{subject}": (limit, window) for subject in subjects}
+    if include_ip:
+        ip_limit, ip_window = ip_budget or (default, seconds)
+        if ip_budget:
+            ip_limit = setting(prefix + "_IP_RATE_LIMIT", ip_limit)
+            ip_window = setting(prefix + "_IP_RATE_WINDOW", ip_window)
+        else:
+            ip_limit, ip_window = limit, window
+        policies["ip:" + client_ip(request)] = (ip_limit, ip_window)
+    buckets = [
+        {"key": hashlib.sha256(f"v2:{key}".encode()).hexdigest(), "limit": cap, "window": duration}
+        for key, (cap, duration) in policies.items()
+    ]
     try:
         binding = request_env.get().RATE_LIMITER
         stub = binding.getByName(kind)
-        call = WorkerRequest("https://rate-limit.internal/hit", method="POST", body=json.dumps(options))
+        call = WorkerRequest("https://rate-limit.internal/hit", method="POST", body=json.dumps({"buckets": buckets}))
         result = await stub.fetch(call.js_object)
         if not result.ok:
             raise RuntimeError("Counter returned an error")
@@ -42,6 +55,10 @@ async def enforce(request: Request, kind: str, default: int, seconds: int, *subj
         raise HTTPException(503, "Rate limiting is temporarily unavailable.") from None
     if wait:
         raise HTTPException(429, "Too many attempts. Try again shortly.", headers={"Retry-After": str(wait)})
+
+
+async def enforce_email(request: Request, purpose: str, subject: str):
+    await enforce(request, "email", 3, 300, f"{purpose}:{subject}", ip_budget=(30, 60))
 
 
 class OrderBodyLimit:

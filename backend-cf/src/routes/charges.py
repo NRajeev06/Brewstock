@@ -44,7 +44,7 @@ class ChargeOut(ChargeIn):
 
 @router.get("/charges/public", response_model=list[ChargeOut])
 async def public_charges(request: Request, cafe_id: int, order_type: OrderType = "dine_in", db: Session = Depends(get_db)):
-    await enforce(request, "public_menu", 60, 60)
+    await enforce(request, "public_menu", 240, 60)
     return current_charges(db, cafe_id, order_type)
 
 

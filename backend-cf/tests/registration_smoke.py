@@ -68,7 +68,7 @@ def main():
             yield db
 
     app.dependency_overrides[get_db] = local_db
-    auth.enforce = security.enforce = allow_request
+    auth.enforce = auth.enforce_email = security.enforce = allow_request
     env = SimpleNamespace(APP_ENV="production", RATE_LIMITER=object(), JWT_SECRET="local synthetic secret " * 3,
                           EMAIL_FROM="sender@example.test",
                           FRONTEND_URL="https://frontend.example.test", CORS_ORIGINS="https://frontend.example.test")
