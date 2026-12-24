@@ -1,10 +1,13 @@
 import json
+import logging
 from typing import Protocol
 from urllib.parse import quote
 
 from workers import fetch
 
 from worker_config import getenv, request_env, valid_origin
+
+logger = logging.getLogger("brewstock.email")
 
 
 class EmailService(Protocol):
@@ -61,9 +64,21 @@ class LinkEmailService:
         try:
             response = await fetch("https://api.brevo.com/v3/smtp/email", method="POST", redirect="error",
                                    headers=headers, body=json.dumps(message))
-        except Exception:
+        except Exception as error:
+            logger.warning("Brevo request failed: %s", type(error).__name__)
             raise EmailUnavailable("The email provider is unavailable.") from None
         if not response.ok:
+            reason = "provider-rejection"
+            if response.status in (401, 403):
+                reason = "key-or-permission"
+                try:
+                    problem = await response.json()
+                    description = str(problem.get("message", "")).lower()
+                    if any(term in description for term in ("unrecognised ip", "unrecognized ip", "unauthorized ip", "ip address")):
+                        reason = "ip-authorization"
+                except (ValueError, TypeError, AttributeError):
+                    pass
+            logger.warning("Brevo rejected account email: HTTP %d (%s)", response.status, reason)
             raise EmailUnavailable("The email provider declined the message.")
 
 
